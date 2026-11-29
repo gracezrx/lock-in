@@ -10,7 +10,8 @@ Optional: **[Lock-In-Extended.zip](https://github.com/gracezrx/lock-in/releases/
 3. Setup takes a few minutes and walks you through everything: your goals, today's to-dos, what distracts you, your coach (and its Claude and ElevenLabs keys, with where to get them), whether to share usage data, then the menu bar padlock, Accessibility, the microphone, the Chrome extension and your calendar.
 
 ### In this version
-- **Two simple questions on the To-dos page (and in setup).** *Where do you write your to-dos?* In Lock In, in your spreadsheet, or in another app (Reminders, Things, Todoist). Then *where should they be kept?* Just in Lock In, in a Google Sheet too, or in an Excel file too. Writing in Lock In and keeping them in a sheet gives you your own tab in it; writing in your spreadsheet reads the tab you already use.
+- **Clearer Google Sheets steps.** Where Extensions → Apps Script is, the gear to find "Web app", what to click when Google says it hasn't verified the script, and what to do if the menu is hidden, the file is an .xlsx in Drive, or a school account blocks it. An *Open my sheet* button takes you straight there.
+- From 0.5.3: *Where do you write your to-dos?* (Lock In, your spreadsheet, another app) and *where should they be kept?* (just Lock In, a Google Sheet, an Excel file), on the To-dos page and in setup.
 - From 0.5.2: your Lock In list joins the sheet when you connect one, and the page says plainly when Lock In can only read a sheet or is waiting to write to it.
 
 From 0.5.1: a team in one Google Sheet (a tab each, one team link), things you tell the coach go in as ticked rows, and locked-in minutes counted once and kept fresh.

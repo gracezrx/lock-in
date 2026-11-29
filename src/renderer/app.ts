@@ -3039,6 +3039,7 @@ function sheetSetup(
 
   const connector = () => {
     const out = h('span', { class: 'saved' });
+    const sheetId = /docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/.exec(c.url)?.[1] ?? '';
     return h(
       'div',
       { class: 'connector' },
@@ -3046,8 +3047,20 @@ function sheetSetup(
       h(
         'ol',
         null,
-        h('li', null, 'In your Google Sheet, open Extensions, then Apps Script.'),
-        h('li', null, 'Delete what is there and paste the Lock In script. ', h('button', { class: 'btn btn-small', type: 'button', onclick: async () => {
+        h(
+          'li',
+          null,
+          'Open your Google Sheet in your browser (the phone app can’t do this), then in its menu bar choose ',
+          h('b', null, 'Extensions → Apps Script'),
+          '. ',
+          sheetId ? h('button', { class: 'btn btn-small', type: 'button', onclick: () => void api.invoke('setup:openUrl', `https://docs.google.com/spreadsheets/d/${sheetId}/edit`) }, 'Open my sheet') : null,
+          h('ul', { class: 'connector-tips' },
+            h('li', null, 'No menu bar? Click the small ⌄ arrow at the top right of the sheet.'),
+            h('li', null, 'A grey “.XLSX” tag next to the name, and no Apps Script? It’s an Excel file in Drive: choose File → Save as Google Sheets and use the copy.'),
+            h('li', null, 'A school or work account may not allow Apps Script, or “Anyone” access. A sheet in a personal Gmail account works.'),
+          ),
+        ),
+        h('li', null, 'Select everything in Code.gs (⌘A), delete it, paste the Lock In script (⌘V), and save (⌘S). ', h('button', { class: 'btn btn-small', type: 'button', onclick: async () => {
           const code = await api.invoke<string>('todos:connectorScript');
           await api.invoke('clipboard:write', code);
           out.textContent = 'Copied. It only answers requests that carry your secret.';
@@ -3056,8 +3069,8 @@ function sheetSetup(
           c = { ...c, token: fresh.todo.sheet.token };
           onChange(c);
         } }, 'Copy the script'), ' ', out),
-        h('li', null, 'Click Deploy, then New deployment. Choose Web app, set "Execute as" to Me and "Who has access" to Anyone, then Deploy and allow access.'),
-        h('li', null, 'Copy the Web app URL (it ends in /exec) and paste it into the box above instead of the sheet link.'),
+        h('li', null, 'Click the blue ', h('b', null, 'Deploy'), ' button (top right), then ', h('b', null, 'New deployment'), '. Click the gear ⚙ next to “Select type” and choose ', h('b', null, 'Web app'), '. Set “Execute as” to Me and “Who has access” to Anyone, then Deploy. When Google says it hasn’t verified the app, choose Advanced, then Go to … (unsafe), then Allow: it’s your own script.'),
+        h('li', null, 'Copy the Web app URL (it ends in /exec) and paste it into the box above, in place of the sheet link.'),
       ),
       h('p', { class: 'muted' }, h('b', null, 'Your team shares this sheet? '), 'Only one person does the steps above. Everyone else pastes the team link that person copies from Lock In (it ends in /exec?token=…), and each of you gets your own tab.'),
       h('p', { class: 'muted' }, 'Set it up before? Paste the new script over the old one, then choose Deploy, Manage deployments, the pencil, New version, Deploy. The link stays the same.'),

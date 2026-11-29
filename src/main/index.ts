@@ -4553,6 +4553,14 @@ async function sheetShots(
   await click('Today’s numbers');
   await wait(600);
   await shot(w, 'S6-today');
+  // The Google Sheet steps.
+  await nav('todos');
+  await wait(800);
+  await click('In a Google Sheet too');
+  await wait(800);
+  await js(`document.querySelector('.connector')?.scrollIntoView({ block: 'start' })`);
+  await wait(300);
+  await shot(w, 'S7-google-steps');
 }
 
 /** LOCKIN_SMOKE=1: exercise every window and a session, then exit. Used in CI/dev checks. */

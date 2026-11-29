@@ -402,6 +402,7 @@ html, body { height: 100%; background: var(--chalk); }
 .connector h3 { font-size: 15px; margin-bottom: 8px; }
 .connector ol { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 14px; color: var(--ink-2); }
 .connector > .muted { margin-top: 10px; font-size: 13px; }
+.connector-tips { margin: 6px 0 2px; padding-left: 18px; display: grid; gap: 3px; font-size: 13px; color: var(--ink-3); list-style: disc; }
 .tab-row select { padding: 7px 8px; border: 1.5px solid var(--line); border-radius: var(--r-sm); background: var(--paper); font-size: 13.5px; color: var(--ink); max-width: 360px; }
 .sheet-go { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .sheet-go .sheet-error { padding: 8px 12px; }
