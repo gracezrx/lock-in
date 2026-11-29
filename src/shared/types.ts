@@ -256,6 +256,20 @@ export interface TodoSummary {
   tickNote?: string;
   /** How many rows you marked "not a task". */
   hidden: number;
+  /** Your list in a spreadsheet: whether Lock In can write to it, and what's waiting to go in. */
+  sheet?: SheetSync;
+}
+
+export interface SheetSync {
+  /** The file name, or "your Google Sheet". */
+  where: string;
+  tab: string;
+  /** Lock In writes into it (a plain Google link is read-only). */
+  writable: boolean;
+  /** New to-dos and ticks kept in Lock In, not in the sheet yet. */
+  held: number;
+  /** Why they're waiting (the file is open in Excel…). */
+  waiting?: string;
 }
 
 // ---- routines -------------------------------------------------------------------

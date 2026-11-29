@@ -2836,7 +2836,7 @@ async function renderTodos(): Promise<void> {
     prov.append(h('button', { class: 'choice', type: 'button', 'aria-pressed': String(on), onclick: async () => { if (on) return; await saveTodo({ provider: p.id }); await api.invoke('todos:refresh'); void renderTodos(); } }, h('b', null, p.label), h('small', null, p.help)));
   }
   const conn = h('div', { class: 'section sub-section' }, h('h3', null, 'Where your to-dos live'), prov);
-  if (lockInList) conn.append(listSheetSection(st));
+  if (lockInList) conn.append(listSheetSection(st, s));
   const textField = (label: string, help: string, key: 'remindersList' | 'thingsList' | 'todoistFilter', ph: string) => {
     const i = h('input', { type: 'text', value: st.todo[key], placeholder: ph });
     i.addEventListener('change', async () => { await saveTodo({ [key]: i.value.trim() }); await api.invoke('todos:refresh'); void renderTodos(); });
@@ -3184,11 +3184,24 @@ function sheetSetup(initial: SheetSettings, onChange: (c: SheetSettings) => void
 }
 
 /** Your Lock In list's spreadsheet: connected (what it's doing, open it, stop), or an invitation to add one. */
-function listSheetSection(st: Settings): HTMLElement {
+function listSheetSection(st: Settings, s?: TodoSummary): HTMLElement {
   const wrap = h('div', { class: 'list-sheet' });
   if (st.todo.provider === 'sheet') {
     const c = st.todo.sheet;
     const where = c.kind === 'file' ? c.path.split('/').pop() ?? c.path : 'your Google Sheet';
+    const sync = s?.sheet;
+    const tabName = sync?.tab || c.tab.trim() || (c.own ? 'Lock In' : '');
+    const inTab = tabName ? `the “${tabName}” tab in ${where}` : where;
+    const held = sync?.held ?? 0;
+    const waitingN = held ? ` ${held} ${held === 1 ? 'thing is' : 'things are'} waiting in Lock In to go in.` : '';
+    // Say plainly what's true: both ways, read-only, or waiting (and why).
+    const state: { kind: 'ok' | 'warn' | 'error'; title: string; body: string } = s?.error
+      ? { kind: 'error', title: `Lock In can’t read ${inTab}`, body: s.error }
+      : sync && !sync.writable
+        ? { kind: 'warn', title: `Reading ${inTab}, but not writing to it`, body: `A shared Google link is read-only, so what you add or tick here stays in Lock In.${waitingN} Set up the private connector (open “Change the sheet” below, about 2 minutes) and Lock In writes everything into the sheet.` }
+        : sync?.waiting
+          ? { kind: 'warn', title: `Not written to ${inTab} yet`, body: `${sync.waiting}${waitingN}` }
+          : { kind: 'ok', title: `Synced with ${inTab}`, body: 'Add or tick a to-do here and it lands in the sheet; add a row there and it shows up here. Things you tell the coach you did go in as ticked rows.' };
     const open = h('button', { class: 'btn btn-small', type: 'button', onclick: () => void api.invoke('todos:openSheet') }, 'Open it');
     // A Google Sheet through the connector: one link for the whole team (it carries the secret).
     const teamNote = h('span', { class: 'saved' });
@@ -3214,8 +3227,8 @@ function listSheetSection(st: Settings): HTMLElement {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const adjust = h(
       'details',
-      { class: 'how sheet-adjust' },
-      h('summary', null, 'Change the sheet, tab or columns'),
+      { class: 'how sheet-adjust', ...(state.kind !== 'ok' && sync && !sync.writable ? { open: '' } : {}) },
+      h('summary', null, sync && !sync.writable ? 'Change the sheet, or let Lock In write to it' : 'Change the sheet, tab or columns'),
       sheetSetup(c, (next) => {
         st.todo.sheet = next;
         if (timer) clearTimeout(timer);
@@ -3228,13 +3241,13 @@ function listSheetSection(st: Settings): HTMLElement {
     wrap.append(
       h(
         'div',
-        { class: 'sheet-linked' },
-        h('span', { class: 'sheet-ico', 'aria-hidden': 'true' }, '▦'),
+        { class: `sheet-linked ${state.kind}`, role: state.kind === 'ok' ? null : 'status' },
+        h('span', { class: 'sheet-ico', 'aria-hidden': 'true' }, state.kind === 'ok' ? '▦' : '!'),
         h(
           'div',
           { class: 'sheet-linked-text' },
-          h('b', null, c.own ? `Synced with the “${c.tab.trim() || 'Lock In'}” tab in ${where}` : `Synced with ${c.tab.trim() ? `the “${c.tab.trim()}” tab in ` : ''}${where}`),
-          h('span', { class: 'muted' }, 'Add or tick a to-do here and it lands in the sheet; add a row there and it shows up here. Things you tell the coach you did go in as ticked rows.'),
+          h('b', null, state.title),
+          h('span', { class: 'muted' }, state.body),
           teamNote,
         ),
         h('div', { class: 'sheet-linked-act' }, team, open, stop),

@@ -10,10 +10,12 @@ Optional: **[Lock-In-Extended.zip](https://github.com/gracezrx/lock-in/releases/
 3. Setup takes a few minutes and walks you through everything: your goals, today's to-dos, what distracts you, your coach (and its Claude and ElevenLabs keys, with where to get them), whether to share usage data, then the menu bar padlock, Accessibility, the microphone, the Chrome extension and your calendar.
 
 ### In this version
-- **A team in one Google Sheet.** Everyone gets their own tab (*Lock In · Grace*, *Lock In · Sam*), so nobody writes into anyone else's list. One person sets up the Google connector and presses *Copy link for your team*; everyone else pastes that link.
-- **Everything you did lands in the sheet.** Things you tell the coach you finished that weren't on the list go in as ticked rows. Picking a spreadsheet during setup now starts with your own tab, and the to-dos you type during setup go into it.
-- **Locked-in minutes are right.** A session going on was counted twice on the Friends page; now it's counted once, live. While you're locked in your minutes reach your crew every 3 minutes (it was 10).
-- Tested end to end: two copies of Lock In in one crew, bombs refused while someone's locked in and landing once they stop, the 5-minute lockout, and the Google connector script itself.
+- **Your Lock In list and your spreadsheet are one list now, for real.** When a sheet is connected, the to-dos already in your Lock In list go into it (once), whichever tab you use, not only a new Lock In tab. Before, they stayed behind in Lock In, out of sight.
+- **No more "Synced" when it isn't.** The To-dos page says plainly when Lock In can read your sheet but not write to it (a shared Google link), or when it's waiting (the file is open in Excel), and how many to-dos are waiting to go in. The menu bar says so too.
+- In a shared tracker with an "assigned to" column, to-dos you add from Lock In are assigned to you.
+- Stopping the sheet brings all your open to-dos back into the Lock In list, whichever tab it was.
+
+From 0.5.1: a team in one Google Sheet (a tab each, one team link), things you tell the coach go in as ticked rows, and locked-in minutes counted once and kept fresh.
 
 From 0.5.0: the Lock In list in a spreadsheet tab (Google Sheets, Excel, Numbers, CSV), *Today's numbers* and *Share my to-dos* for crews, and clearer voice errors when your ElevenLabs credits run out.
 

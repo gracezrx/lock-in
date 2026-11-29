@@ -1309,9 +1309,12 @@ export class SheetProvider implements TodoProvider {
     const mode = this.mode;
     const doneValue = this.doneValue();
     const added = this.addedCol();
+    // In a shared tracker read for one person, new rows are theirs.
+    const owner = map.assignee !== null ? this.lastAnalysis?.owner ?? '' : '';
     const cells = rows.map((r) => {
       const m = placeCells(r, map, doneValue);
       if (added !== null && r.added) m.set(added, { date: r.added });
+      if (owner && map.assignee !== null && !this.d.cfg().own) m.set(map.assignee, owner);
       return m;
     });
     switch (mode) {
@@ -1492,6 +1495,33 @@ export class SheetProvider implements TodoProvider {
     if (st.pending.length === before) return false;
     this.d.saveState(st);
     return true;
+  }
+
+  /** New to-dos and ticks kept in Lock In that aren't in the sheet yet. */
+  held(): number {
+    const st = this.d.loadState();
+    if (!st) return 0;
+    const ticks = Object.keys(st.local ?? {}).filter((id) => this.rows.some((r) => r.id === id && !this.sheetDone(r))).length;
+    return (st.pending ?? []).filter((p) => !p.flushed).length + ticks;
+  }
+
+  /**
+   * Your Lock In list joins the sheet: open to-dos the sheet doesn't have yet are added to it
+   * (written on the next read, or kept in Lock In until the sheet can be written). How many.
+   */
+  absorb(rows: TemplateRow[]): number {
+    const st = this.stateNow(this.now());
+    const have = new Set([...this.rows.map((r) => norm(r.title)), ...(st.pending ?? []).map((p) => norm(p.title))]);
+    let n = 0;
+    for (const r of rows) {
+      const k = norm(r.title);
+      if (!k || have.has(k)) continue;
+      have.add(k);
+      st.pending = [...(st.pending ?? []), { id: `new:${randomUUID()}`, title: r.title.trim(), at: this.now(), due: r.due, priority: r.priority, project: r.project, seen: 0 }];
+      n++;
+    }
+    if (n) this.d.saveState(st);
+    return n;
   }
 
   /** Open to-dos in the sheet, for when you stop using it (Lock In keeps them). */

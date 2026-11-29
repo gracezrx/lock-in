@@ -3,7 +3,7 @@ import { app, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nat
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { AttentionView, Goal, GoalQuestion, GoalSuggestion, GoalsView, PanelData, SessionRecord, CoachLineKind, CustomCoach, CustomCoachView, Channel, DashboardData, Deadline, LabeledSample, LiveState, MacCalendarInfo, Profile, RouteOption, Routine, SetupStatus, Settings, SheetSettings, SoundId, WeekDay } from '../shared/types';
 import { appUsage } from './apps';
 import { CalendarManager, fetchIcs } from './calendar';
@@ -4525,6 +4525,20 @@ async function sheetShots(
   await js(`document.querySelector('.list-sheet')?.scrollIntoView({ block: 'start' })`);
   await wait(300);
   await shot(w, 'S4-connected');
+  // The file open in Excel: Lock In holds what you add and says so.
+  const lockFile = join(dirname(process.env.LOCKIN_SHEET_FILE!), `~$${basename(process.env.LOCKIN_SHEET_FILE!)}`);
+  writeFileSync(lockFile, 'owner');
+  await todos.add('Pick up the dry cleaning');
+  await todos.refresh(true);
+  pushState();
+  await nav('home');
+  await nav('todos');
+  await wait(900);
+  await js(`document.querySelector('.list-sheet')?.scrollIntoView({ block: 'start' })`);
+  await wait(300);
+  await shot(w, 'S4b-waiting');
+  rmSync(lockFile, { force: true });
+  await todos.refresh(true);
   // A crew that shares to-dos.
   settings = { ...settings, quietStart: '00:00', quietEnd: '00:00', crew: { ...settings.crew, shareTodos: true } };
   crew.create('Library gremlins', 'Ari');

@@ -2,6 +2,7 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { userInfo } from 'node:os';
+import { basename } from 'node:path';
 import type { SheetPreview, Settings, SheetSettings, Task, TodoProviderId, TodoSummary } from '../../shared/types';
 import { TODO_PROVIDERS } from '../../shared/templates';
 import type { Store } from '../store';
@@ -9,7 +10,7 @@ import { dayKey } from './day';
 import { DoneLog, type DoneEntry } from './donelog';
 import { bestMatch, splitDone } from './match';
 import { BuiltinProvider, RemindersProvider, ThingsProvider, TodoistProvider, rankTasks, type TodoProvider } from './providers';
-import { SheetProvider, appsScript, canWrite, sheetMode, type TrackState } from './sheet';
+import { SheetProvider, appsScript, canWrite, googleSheetId, sheetMode, type TrackState } from './sheet';
 import { localDate } from './day';
 import { ownTabName, type TemplateRow } from './template';
 import { TodoWatchdog, type WatchEvent, type WatchState } from './watchdog';
@@ -108,6 +109,18 @@ export class TodoManager {
     this.backup(path);
   }
 
+  /** Moves your open Lock In list into the sheet the first time it's read. True when some were added. */
+  private absorbOnce(p: SheetProvider): boolean {
+    const c = this.settings().todo.sheet;
+    const key = c.kind === 'google' ? `g:${googleSheetId(c.url) ?? c.url}|${c.tab}` : `f:${c.path}|${c.tab}`;
+    const done = this.store.readJson<Record<string, number>>('sheet-merged.json', {});
+    if (done[key]) return false;
+    const n = p.absorb(this.builtinOpen());
+    this.store.writeJson('sheet-merged.json', { ...done, [key]: Date.now() });
+    if (n) this.log(`[todos] your Lock In list joined the sheet: ${n} to-do${n === 1 ? '' : 's'}`);
+    return n > 0;
+  }
+
   /** Your own tab's name in a spreadsheet: "Lock In · Grace" (your crew name, else your Mac's). */
   ownTab(): string {
     return ownTabName(this.settings().crew.name || this.firstName || this.me[this.me.length - 1] || '');
@@ -148,12 +161,12 @@ export class TodoManager {
   }
 
   /**
-   * Back to the list kept in Lock In. With Lock In's own tab, its open to-dos come along (the tab
-   * stays in the sheet as it is); with a tab of yours, your Lock In list is as you left it.
+   * Back to the list kept in Lock In: your open to-dos in the sheet come along (the sheet stays as
+   * it is), including any that hadn't made it into the sheet yet.
    */
   async disconnectSheet(): Promise<void> {
     const t = this.settings().todo;
-    if (t.provider !== 'sheet' || !t.sheet.own) return;
+    if (t.provider !== 'sheet') return;
     const open = rankless(this.watchdog.openTasks);
     if (!open.length && this.error) return; // couldn't read the sheet: keep the Lock In list as it was
     await this.builtin.replaceOpen(open.map((x) => ({ title: x.title, due: x.due, priority: x.priority, project: x.project })));
@@ -194,7 +207,9 @@ export class TodoManager {
   private async doRefresh(p: TodoProvider, force: boolean): Promise<void> {
     this.fetching = true;
     try {
-      const raw = await p.fetch(Date.now(), force);
+      let raw = await p.fetch(Date.now(), force);
+      // One list: the first time a sheet is read, your Lock In list joins it (once per sheet).
+      if (p instanceof SheetProvider && this.absorbOnce(p)) raw = await p.fetch(Date.now(), true);
       // Rows you marked "not a task" stay out everywhere.
       const hidden = new Set(this.settings().todo.hidden ?? []);
       const keep = (t: Task) => !hidden.has(hideKey(t.title));
@@ -389,6 +404,15 @@ export class TodoManager {
       canAdd: this.provider?.canAdd ?? true,
       tickNote: t.provider === 'sheet' ? this.sheetNote() : undefined,
       hidden: (t.hidden ?? []).length,
+      sheet: t.provider === 'sheet' && this.provider instanceof SheetProvider
+        ? {
+            where: t.sheet.kind === 'file' ? basename(t.sheet.path) : 'your Google Sheet',
+            tab: this.provider.tabName || t.sheet.tab,
+            writable: canWrite(sheetMode(t.sheet)),
+            held: this.provider.held(),
+            waiting: this.provider.waiting,
+          }
+        : undefined,
     };
   }
 

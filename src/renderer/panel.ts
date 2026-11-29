@@ -391,6 +391,12 @@ function renderTodos(): void {
     setTimeout(() => input.focus(), 10);
   }
   todosBox.append(rows);
+  // Your list is a sheet that can't be written right now: say so, don't let it look synced.
+  const sh = td.sheet;
+  if (sh && (!sh.writable || sh.waiting) && (sh.held || !sh.writable)) {
+    const what = sh.held ? `${sh.held} not in your sheet yet` : 'Your sheet is read-only from Lock In';
+    todosBox.append(h('div', { class: 'empty sheet-wait' }, `${what}. `, h('button', { type: 'button', onclick: () => void api.invoke('panel:open', 'todos') }, sh.writable ? 'Why' : 'Fix it')));
+  }
 }
 
 async function tick(t: Task): Promise<void> {

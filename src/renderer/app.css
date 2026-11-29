@@ -416,6 +416,10 @@ html, body { height: 100%; background: var(--chalk); }
 .sheet-invite-body .sheet-setup { margin-top: 0; }
 .sheet-linked { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 14px 16px; border: 1.5px solid var(--turf); border-radius: var(--r-md); background: var(--turf-soft); }
 .sheet-ico { width: 40px; height: 40px; border-radius: 9px; display: grid; place-items: center; background: var(--turf); color: #fff; font-size: 22px; line-height: 1; }
+.sheet-linked.warn { border-color: var(--yellow); background: var(--yellow-soft); }
+.sheet-linked.warn .sheet-ico { background: var(--yellow); color: var(--ink); font-weight: 800; }
+.sheet-linked.error { border-color: var(--red); background: var(--red-soft, var(--yellow-soft)); }
+.sheet-linked.error .sheet-ico { background: var(--red); font-weight: 800; }
 .sheet-linked-text { display: grid; gap: 2px; min-width: 0; }
 .sheet-linked-text b { overflow-wrap: anywhere; }
 .sheet-linked-text .muted { font-size: 13px; }

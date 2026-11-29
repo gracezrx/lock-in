@@ -158,7 +158,9 @@ Done is a checkbox (Google Sheets, Numbers) or a *Done* dropdown (Excel); finish
 
 **Both ways.** A to-do you add in Lock In (typed, from your phone, or said to the coach) is written into the sheet, and so is a tick. Something you tell the coach you did that wasn't on the list goes in as a ticked row. A row you add in the sheet shows up in Lock In within two minutes, and a tick there counts as done. When the sheet can't be written right now (the file is open in Excel, or it's a read-only Google link), Lock In keeps your new to-dos and ticks, marks them *not in the sheet yet*, and writes them as soon as it can. Before Lock In first changes a file, it keeps a copy in its own folder (the last ten).
 
-**Stop using it** brings the tab's open to-dos back into the Lock In list; the tab stays in your sheet as it is.
+**One list.** When you connect a sheet, the to-dos already in your Lock In list go into it, whichever tab you use. The To-dos page and the menu bar say when Lock In can only read the sheet (a shared Google link) or is waiting to write (the file is open in Excel), and how many to-dos are waiting.
+
+**Stop using it** brings your open to-dos back into the Lock In list; the sheet stays as it is.
 
 **A team in one Google Sheet.** One person sets up the private connector (below) and presses *Copy link for your team* on the To-dos page. Everyone else pastes that link in their Lock In (To-dos → Lock In list → Keep this list in a spreadsheet too → Google Sheets) and picks *Your own tab*. Each person gets a tab of their own in the same sheet, so everyone can see everyone's list. The link carries the connector's secret: share it only with your team.
 
