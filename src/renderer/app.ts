@@ -2181,21 +2181,49 @@ const QUIZ: QStep[] = [
         );
         setTimeout(() => input.focus(), 30);
       }
-      // Your list lives somewhere else: one row of small choices.
+      // Where you write your to-dos, then (in Lock In) where they're kept.
+      const inLockIn = draft.todoProvider === 'builtin' || (draft.todoProvider === 'sheet' && draft.sheet.own === true);
+      const inSheet = draft.todoProvider === 'sheet' && draft.sheet.own !== true;
       const where = h('div', { class: 'chips' });
-      const order: TodoProviderId[] = ['builtin', 'reminders', 'things', 'todoist', 'sheet', 'none'];
-      for (const id of order) {
-        const p = TODO_PROVIDERS.find((x) => x.id === id);
-        if (!p) continue;
-        where.append(h('button', { class: 'chip pick', type: 'button', title: p.help, 'aria-pressed': String(draft.todoProvider === id), onclick: () => {
-          draft.todoProvider = id;
-          // A spreadsheet starts out with your own tab in it (a team sharing one sheet gets one each).
-          if (id === 'sheet' && draft.sheet.own === undefined) draft.sheet = { ...draft.sheet, own: true };
+      const chip = (label: string, on: boolean, pick: () => void, title?: string) =>
+        h('button', { class: 'chip pick', type: 'button', title, 'aria-pressed': String(on), onclick: () => {
+          pick();
           drawQuiz();
-        } }, id === 'builtin' ? 'Here in Lock In' : id === 'sheet' ? 'A spreadsheet' : p.label));
-      }
+        } }, label);
+      where.append(
+        chip('In Lock In', inLockIn, () => (draft.todoProvider = 'builtin')),
+        chip('In my spreadsheet', inSheet, () => {
+          draft.todoProvider = 'sheet';
+          draft.sheet = { ...draft.sheet, own: false, tab: '' };
+        }, 'Keep writing in your Google Sheet or Excel file; Lock In reads it'),
+        ...(['reminders', 'things', 'todoist'] as const).map((id) => chip(TODO_PROVIDERS.find((x) => x.id === id)?.label ?? id, draft.todoProvider === id, () => (draft.todoProvider = id))),
+        chip('No to-do list', draft.todoProvider === 'none', () => (draft.todoProvider = 'none')),
+      );
       const listed = draft.todoProvider === 'builtin' || draft.todoProvider === 'sheet';
-      wrap.append(h('p', { class: 'list-head', style: `margin-top:${listed ? 32 : 0}px` }, draft.todoProvider === 'builtin' ? 'Already keep your to-dos somewhere else?' : 'Where your to-dos live'), where);
+      wrap.append(h('p', { class: 'list-head', style: `margin-top:${listed ? 32 : 0}px` }, 'Where do you write your to-dos?'), where);
+      if (inLockIn) {
+        const keep = (label: string, on: boolean, pick: () => void) => h('button', { type: 'button', 'aria-pressed': String(on), onclick: () => { pick(); drawQuiz(); } }, label);
+        const kind = draft.todoProvider === 'sheet' ? draft.sheet.kind : null;
+        wrap.append(
+          h('p', { class: 'list-head', style: 'margin-top:20px' }, 'Where should they be kept?'),
+          h(
+            'div',
+            { class: 'tri store-pick' },
+            keep('Just in Lock In', !kind, () => (draft.todoProvider = 'builtin')),
+            keep('In a Google Sheet too', kind === 'google', () => {
+              draft.todoProvider = 'sheet';
+              draft.sheet = { ...draft.sheet, kind: 'google', own: true, tab: '' };
+            }),
+            keep('In an Excel file too', kind === 'file', () => {
+              draft.todoProvider = 'sheet';
+              draft.sheet = { ...draft.sheet, kind: 'file', own: true, tab: '' };
+            }),
+          ),
+        );
+      } else if (inSheet) {
+        const pickKind = (label: string, k: 'google' | 'file') => h('button', { type: 'button', 'aria-pressed': String(draft.sheet.kind === k), onclick: () => { draft.sheet = { ...draft.sheet, kind: k }; drawQuiz(); } }, label);
+        wrap.append(h('p', { class: 'list-head', style: 'margin-top:20px' }, 'Which spreadsheet?'), h('div', { class: 'tri store-pick' }, pickKind('A Google Sheet', 'google'), pickKind('An Excel, Numbers or CSV file', 'file')));
+      }
       if (draft.todoProvider === 'todoist') {
         const tok = h('input', { type: 'password', placeholder: 'Paste your Todoist API token', value: draft.todoistToken, autocomplete: 'off' });
         tok.addEventListener('input', () => (draft.todoistToken = tok.value.trim()));
@@ -2207,7 +2235,7 @@ const QUIZ: QStep[] = [
         wrap.append(h('div', { style: 'margin-top:20px' }, field('Reminders list', 'Leave blank to use every list. Only items due today or earlier count.', list)));
       }
       if (draft.todoProvider === 'things') wrap.append(h('p', { class: 'sub', style: 'margin-top:16px' }, 'Lock In reads your Today list in Things. macOS asks permission once.'));
-      if (draft.todoProvider === 'sheet') wrap.append(sheetSetup(draft.sheet, (c) => (draft.sheet = c), true));
+      if (draft.todoProvider === 'sheet') wrap.append(sheetSetup(draft.sheet, (c) => (draft.sheet = c), true, { fixedKind: true, fixedOwn: draft.sheet.own === true }));
       return wrap;
     },
     nextLabel: () => (draft.todoProvider !== 'builtin' || draft.todayTodos.length ? 'Next' : 'Skip for now'),
@@ -2827,16 +2855,8 @@ async function renderTodos(): Promise<void> {
   deadlinesBox = h('div', { class: 'section', id: 'deadlines-sec' });
   page.append(await weekSection(), deadlinesBox, h('div', { class: 'section list-settings' }, h('h2', null, 'Your list'), h('p', { class: 'sub' }, 'Where your to-dos come from, and how Lock In nudges you about them.')));
 
-  // The Lock In list and a spreadsheet are one choice: the list, kept in a sheet too if you like.
-  const lockInList = st.todo.provider === 'builtin' || st.todo.provider === 'sheet';
-  const prov = h('div', { class: 'choices' });
-  for (const p of TODO_PROVIDERS) {
-    if (p.id === 'sheet') continue;
-    const on = p.id === 'builtin' ? lockInList : st.todo.provider === p.id;
-    prov.append(h('button', { class: 'choice', type: 'button', 'aria-pressed': String(on), onclick: async () => { if (on) return; await saveTodo({ provider: p.id }); await api.invoke('todos:refresh'); void renderTodos(); } }, h('b', null, p.label), h('small', null, p.help)));
-  }
-  const conn = h('div', { class: 'section sub-section' }, h('h3', null, 'Where your to-dos live'), prov);
-  if (lockInList) conn.append(listSheetSection(st, s));
+  // Where you write your to-dos, then where they're kept.
+  const conn = todoSource(st, s);
   const textField = (label: string, help: string, key: 'remindersList' | 'thingsList' | 'todoistFilter', ph: string) => {
     const i = h('input', { type: 'text', value: st.todo[key], placeholder: ph });
     i.addEventListener('change', async () => { await saveTodo({ [key]: i.value.trim() }); await api.invoke('todos:refresh'); void renderTodos(); });
@@ -2969,7 +2989,13 @@ function templatePreview(titles: string[] = [], tab = 'Lock In'): HTMLElement {
  * `compact` (setup) hides the column pickers and the row filter. With `connect`, nothing is saved
  * until you press the button, which adds Lock In's tab when that's the choice.
  */
-function sheetSetup(initial: SheetSettings, onChange: (c: SheetSettings) => void, compact: boolean, opts: { connect?: () => void } = {}): HTMLElement {
+function sheetSetup(
+  initial: SheetSettings,
+  onChange: (c: SheetSettings) => void,
+  compact: boolean,
+  /** connect: a button saves it; fixedKind: Google or a file was already chosen; fixedOwn: Lock In's own tab (true) or one of yours (false). */
+  opts: { connect?: () => void; fixedKind?: boolean; fixedOwn?: boolean } = {},
+): HTMLElement {
   let c: SheetSettings = { ...initial };
   const box = h('div', { class: 'sheet-setup' });
   const status = h('div', { class: 'sheet-status', 'aria-live': 'polite' });
@@ -3061,7 +3087,7 @@ function sheetSetup(initial: SheetSettings, onChange: (c: SheetSettings) => void
       h('button', { type: 'button', 'aria-pressed': String(c.kind === 'google'), onclick: () => set({ kind: 'google' }) }, 'Google Sheets'),
       h('button', { type: 'button', 'aria-pressed': String(c.kind === 'file'), onclick: () => set({ kind: 'file' }) }, 'Excel, Numbers or CSV file'),
     );
-    box.append(kinds);
+    if (!opts.fixedKind) box.append(kinds);
 
     if (c.kind === 'google') {
       const url = h('input', { type: 'text', value: c.url, placeholder: 'Paste the link to your sheet', 'aria-label': 'Google Sheets link' });
@@ -3094,13 +3120,17 @@ function sheetSetup(initial: SheetSettings, onChange: (c: SheetSettings) => void
       csv ? null : tabs.map((x) => h('option', { value: x, selected: cur === x }, `My tab: ${x}`)),
     );
     sel.addEventListener('change', () => set(sel.value === '__own' ? { own: true, tab: ownTab } : { own: false, tab: sel.value }));
+    // Writing in your own sheet: only your tabs. Writing in Lock In: Lock In's tab, named for you.
+    if (opts.fixedOwn === false) sel.querySelector('option[value="__own"]')?.remove();
     const row = h('div', { class: 'add-row tab-row' }, h('label', null, csv ? 'Use' : 'Tab'), sel);
     if (!csv && !c.own && !tabs.length) {
       const inp = h('input', { type: 'text', value: c.tab, placeholder: 'Or type a tab name', 'aria-label': 'Tab name' });
       inp.addEventListener('change', () => set({ tab: inp.value.trim() }));
       row.append(inp);
     }
-    box.append(row);
+    if (opts.fixedOwn === true) {
+      if (c.kind === 'google' ? c.url.trim() : c.path.trim()) box.append(h('p', { class: 'hint-line' }, csv ? 'Lock In uses this file with its own columns.' : `Lock In keeps your to-dos in a tab of their own: “${c.tab.trim() || ownTab}”. Your other tabs stay as they are.`));
+    } else box.append(row);
 
     box.append(status);
     clear(status);
@@ -3183,10 +3213,9 @@ function sheetSetup(initial: SheetSettings, onChange: (c: SheetSettings) => void
   return box;
 }
 
-/** Your Lock In list's spreadsheet: connected (what it's doing, open it, stop), or an invitation to add one. */
-function listSheetSection(st: Settings, s?: TodoSummary): HTMLElement {
+/** The spreadsheet your to-dos are in: what's true right now (synced, read-only, waiting), open it, stop. */
+function sheetStatusCard(st: Settings, s?: TodoSummary): HTMLElement {
   const wrap = h('div', { class: 'list-sheet' });
-  if (st.todo.provider === 'sheet') {
     const c = st.todo.sheet;
     const where = c.kind === 'file' ? c.path.split('/').pop() ?? c.path : 'your Google Sheet';
     const sync = s?.sheet;
@@ -3236,7 +3265,7 @@ function listSheetSection(st: Settings, s?: TodoSummary): HTMLElement {
           await saveTodo({ sheet: next });
           await api.invoke('todos:refresh');
         }, 400);
-      }, false),
+      }, false, { fixedKind: true, fixedOwn: !!c.own }),
     );
     wrap.append(
       h(
@@ -3254,33 +3283,118 @@ function listSheetSection(st: Settings, s?: TodoSummary): HTMLElement {
       ),
       adjust,
     );
-    return wrap;
-  }
-  // Not yet: show what it would look like, and set it up in place.
-  const body = h('div', { class: 'sheet-invite-body' });
-  const example = templatePreview();
-  const start = h('button', { class: 'btn btn-small btn-ink', type: 'button' }, 'Set it up');
-  start.addEventListener('click', () => {
-    start.hidden = true;
-    example.hidden = true; // the setup shows the tab with your own to-dos instead
-    let draft: SheetSettings = { ...st.todo.sheet, own: true, tab: '' }; // named for you once Lock In knows your name
-    body.append(sheetSetup(draft, (next) => (draft = next), false, { connect: async () => {
-      settings = await api.invoke<Settings>('settings:get');
+  return wrap;
+}
+
+type WriteIn = 'lockin' | 'sheet' | 'app' | 'none';
+type StoreIn = 'lockin' | 'google' | 'file';
+/** Choices on the To-dos page that aren't in effect yet (until a sheet is connected). */
+let todoPick: { write?: WriteIn; store?: StoreIn } = {};
+
+/**
+ * Where your to-dos live, as two questions: where you write them (Lock In, your spreadsheet,
+ * another app), then where they're kept (just Lock In, a Google Sheet, an Excel file).
+ */
+function todoSource(st: Settings, s: TodoSummary): HTMLElement {
+  const p = st.todo.provider;
+  const c = st.todo.sheet;
+  const nowWrite: WriteIn = p === 'builtin' ? 'lockin' : p === 'sheet' ? (c.own ? 'lockin' : 'sheet') : p === 'none' ? 'none' : 'app';
+  const nowStore: StoreIn = p === 'sheet' ? (c.kind === 'google' ? 'google' : 'file') : 'lockin';
+  const write = todoPick.write ?? nowWrite;
+  const store: StoreIn = todoPick.store ?? (write === nowWrite ? nowStore : write === 'sheet' ? (nowStore === 'lockin' ? 'google' : nowStore) : nowStore);
+  const redraw = async () => {
+    settings = await api.invoke<Settings>('settings:get');
+    void renderTodos();
+  };
+  const use = async (provider: TodoProviderId) => {
+    todoPick = {};
+    if (p === 'sheet' && provider !== 'sheet') await api.invoke('todos:sheetDisconnect');
+    await saveTodo({ provider });
+    await api.invoke('todos:refresh');
+    await redraw();
+  };
+  const box = h('div', { class: 'section sub-section todo-source' });
+
+  const card = (id: WriteIn, label: string, help: string) =>
+    h('button', { class: 'choice', type: 'button', 'aria-pressed': String(write === id), onclick: async () => {
+      if (id === write) return;
+      if (id === 'none') return use('none');
+      // Writing in Lock In, kept just in Lock In, until you pick a sheet below.
+      if (id === 'lockin' && p !== 'sheet') return use('builtin');
+      todoPick = { write: id };
       void renderTodos();
-    } }));
-  });
-  wrap.append(
+    } }, h('b', null, label), h('small', null, help));
+  box.append(
+    h('h3', null, 'Where do you write your to-dos?'),
     h(
       'div',
-      { class: 'sheet-invite' },
-      h('h3', null, 'Keep this list in a spreadsheet too'),
-      h('p', { class: 'muted' }, 'Lock In adds a tab like this to your Google Sheet, Excel, Numbers or CSV file, with your to-dos in it. Add or tick something here and it lands in the sheet; add a row there and it shows up here.'),
-      example,
-      start,
-      body,
+      { class: 'choices' },
+      card('lockin', 'In Lock In', 'Type them here or in the menu bar, or tell the coach.'),
+      card('sheet', 'In my spreadsheet', 'Keep writing in your Google Sheet or Excel file. Lock In reads it and ticks things off.'),
+      card('app', 'In another app', 'Apple Reminders, Things 3 or Todoist.'),
+      card('none', 'No to-do list', 'Lock In just watches your time.'),
     ),
   );
-  return wrap;
+
+  if (write === 'app') {
+    const apps = h('div', { class: 'tri' });
+    for (const id of ['reminders', 'things', 'todoist'] as const) {
+      const label = TODO_PROVIDERS.find((x) => x.id === id)?.label ?? id;
+      apps.append(h('button', { type: 'button', 'aria-pressed': String(p === id), onclick: () => void (p === id ? undefined : use(id)) }, label));
+    }
+    box.append(h('h3', null, 'Which app?'), apps);
+    return box;
+  }
+  if (write === 'none') return box;
+
+  // Then: where they're kept.
+  const opt = (id: StoreIn, label: string) =>
+    h('button', { type: 'button', 'aria-pressed': String(store === id), onclick: async () => {
+      if (id === store) return;
+      if (id === 'lockin') return use('builtin'); // your to-dos come back from the sheet
+      todoPick = { write, store: id };
+      void renderTodos();
+    } }, label);
+  if (write === 'lockin') {
+    box.append(
+      h('h3', null, 'Where should they be kept?'),
+      h('div', { class: 'tri store-pick' }, opt('lockin', 'Just in Lock In'), opt('google', 'In a Google Sheet too'), opt('file', 'In an Excel file too')),
+    );
+    if (store === 'lockin') {
+      box.append(h('p', { class: 'muted hint-line' }, 'Kept on this Mac. Pick a Google Sheet or an Excel file to have every to-do you write, tick or tell the coach land there too.'));
+      return box;
+    }
+  } else {
+    box.append(h('h3', null, 'Which spreadsheet?'), h('div', { class: 'tri store-pick' }, opt('google', 'A Google Sheet'), opt('file', 'An Excel, Numbers or CSV file')));
+  }
+
+  // Connected the way you picked: how it's going. Otherwise: set it up.
+  const kind = store === 'google' ? 'google' : 'file';
+  const own = write === 'lockin';
+  if (p === 'sheet' && c.kind === kind && !!c.own === own && !todoPick.store) {
+    box.append(sheetStatusCard(st, s));
+    return box;
+  }
+  let draft: SheetSettings = { ...c, kind, own, tab: own ? '' : c.own ? '' : c.tab };
+  const sourced = (x: SheetSettings) => !!(kind === 'google' ? x.url.trim() : x.path.trim());
+  // What the tab will look like, until a sheet is picked (then the preview shows your own to-dos).
+  const example = h('div', null, h('p', { class: 'muted hint-line' }, 'Lock In adds a tab like this, with your to-dos in it. Add or tick one here and it lands in the sheet; add a row there and it shows up here.'), templatePreview());
+  example.hidden = !own || sourced(draft);
+  box.append(example);
+  box.append(
+    sheetSetup(draft, (next) => {
+      draft = next;
+      example.hidden = !own || sourced(next);
+    }, false, {
+      fixedKind: true,
+      fixedOwn: own,
+      connect: () => {
+        todoPick = {};
+        void redraw();
+      },
+    }),
+  );
+  return box;
 }
 
 // -----------------------------------------------------------------------------

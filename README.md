@@ -145,7 +145,7 @@ No roasts during a focus session, a call, a mute, or the 10 minutes after a sess
 
 ## Your list in a spreadsheet
 
-The Lock In list and a spreadsheet are one thing. On the To-dos page, pick *Lock In list*, then *Keep this list in a spreadsheet too*: paste a Google Sheets link, choose an Excel, Numbers or CSV file, or *Make a new one* (an Excel file that opens in Excel, Numbers or Google Sheets).
+The To-dos page asks two things. **Where do you write your to-dos?** In Lock In, in your spreadsheet, or in another app. **Where should they be kept?** Just in Lock In, in a Google Sheet too, or in an Excel file too: paste a Google Sheets link, choose an Excel, Numbers or CSV file, or *Make a new one* (an Excel file that opens in Excel, Numbers or Google Sheets). Setup asks the same.
 
 **Your own tab.** By default Lock In adds a tab named for you, like *Lock In · Grace*, to your spreadsheet, with your open to-dos already in it, and leaves your other tabs alone. You see the tab before it's made. It has the same columns everywhere:
 
@@ -162,7 +162,7 @@ Done is a checkbox (Google Sheets, Numbers) or a *Done* dropdown (Excel); finish
 
 **Stop using it** brings your open to-dos back into the Lock In list; the sheet stays as it is.
 
-**A team in one Google Sheet.** One person sets up the private connector (below) and presses *Copy link for your team* on the To-dos page. Everyone else pastes that link in their Lock In (To-dos → Lock In list → Keep this list in a spreadsheet too → Google Sheets) and picks *Your own tab*. Each person gets a tab of their own in the same sheet, so everyone can see everyone's list. The link carries the connector's secret: share it only with your team.
+**A team in one Google Sheet.** One person sets up the private connector (below) and presses *Copy link for your team* on the To-dos page. Everyone else picks *In Lock In* and *In a Google Sheet too* on their To-dos page, pastes that link, and presses *Add my tab*. Each person gets a tab of their own in the same sheet, so everyone can see everyone's list. The link carries the connector's secret: share it only with your team.
 
 **Or one of your tabs.** Pick any tab of yours instead and Lock In reads it as your list. Lock In finds the task, done, due-date, priority and assigned-to columns on its own (checkboxes, TRUE/FALSE, "Done", "Completed", "x" and ✓ all count as done) and shows what it found. Any column can be changed by hand. New to-dos go under your last task, and ticks copy what your sheet already uses ("x", "Done", a checkbox).
 

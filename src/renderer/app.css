@@ -639,6 +639,9 @@ details.link-block[open] > summary { margin-bottom: 6px; }
 .crew-feed li[data-kind='achievement'] span:last-child::before { content: '★ '; color: #8a5b00; }
 .crew-feed li[data-kind='done'] span:last-child::before { content: '✓ '; color: var(--turf-dark); font-weight: 700; }
 .friends-tabs { margin-top: 18px; }
+.store-pick { margin-bottom: 14px; }
+.todo-source h3 + .tri, .todo-source h3 + .choices { margin-top: 10px; }
+.todo-source .choices + h3, .todo-source .tri + h3 { margin-top: 26px; }
 .friends-tabs button { padding: 7px 16px; font-size: 14px; font-weight: 600; }
 .today-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
 .today-totals > div { display: grid; gap: 4px; padding: 14px 16px; border: 1.5px solid var(--line); border-radius: var(--r-md); background: var(--paper); }

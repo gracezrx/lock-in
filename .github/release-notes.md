@@ -10,10 +10,8 @@ Optional: **[Lock-In-Extended.zip](https://github.com/gracezrx/lock-in/releases/
 3. Setup takes a few minutes and walks you through everything: your goals, today's to-dos, what distracts you, your coach (and its Claude and ElevenLabs keys, with where to get them), whether to share usage data, then the menu bar padlock, Accessibility, the microphone, the Chrome extension and your calendar.
 
 ### In this version
-- **Your Lock In list and your spreadsheet are one list now, for real.** When a sheet is connected, the to-dos already in your Lock In list go into it (once), whichever tab you use, not only a new Lock In tab. Before, they stayed behind in Lock In, out of sight.
-- **No more "Synced" when it isn't.** The To-dos page says plainly when Lock In can read your sheet but not write to it (a shared Google link), or when it's waiting (the file is open in Excel), and how many to-dos are waiting to go in. The menu bar says so too.
-- In a shared tracker with an "assigned to" column, to-dos you add from Lock In are assigned to you.
-- Stopping the sheet brings all your open to-dos back into the Lock In list, whichever tab it was.
+- **Two simple questions on the To-dos page (and in setup).** *Where do you write your to-dos?* In Lock In, in your spreadsheet, or in another app (Reminders, Things, Todoist). Then *where should they be kept?* Just in Lock In, in a Google Sheet too, or in an Excel file too. Writing in Lock In and keeping them in a sheet gives you your own tab in it; writing in your spreadsheet reads the tab you already use.
+- From 0.5.2: your Lock In list joins the sheet when you connect one, and the page says plainly when Lock In can only read a sheet or is waiting to write to it.
 
 From 0.5.1: a team in one Google Sheet (a tab each, one team link), things you tell the coach go in as ticked rows, and locked-in minutes counted once and kept fresh.
 

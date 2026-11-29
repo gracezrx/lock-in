@@ -4500,16 +4500,17 @@ async function sheetShots(
   await wait(1800);
   await nav('todos');
   await wait(800);
-  await js(`document.querySelector('.list-sheet')?.scrollIntoView({ block: 'start' })`);
+  await js(`document.querySelector('.todo-source')?.scrollIntoView({ block: 'start' })`);
   await wait(300);
   await shot(w, 'S1-invite');
-  await click('Set it up');
-  await wait(400);
-  await click('Excel, Numbers or CSV file');
-  await wait(400);
+  await click('In an Excel file too');
+  await wait(600);
+  await js(`document.querySelector('.todo-source')?.scrollIntoView({ block: 'start' })`);
+  await wait(300);
+  await shot(w, 'S1b-keep-in-excel');
   await click('Choose file');
   await wait(1500);
-  await js(`document.querySelector('.list-sheet')?.scrollIntoView({ block: 'start' })`);
+  await js(`document.querySelector('.todo-source')?.scrollIntoView({ block: 'start' })`);
   await wait(300);
   await shot(w, 'S2-preview');
   await click('Add my tab');
@@ -4522,7 +4523,7 @@ async function sheetShots(
   await nav('todos');
   await wait(900);
   await shot(w, 'S3-list');
-  await js(`document.querySelector('.list-sheet')?.scrollIntoView({ block: 'start' })`);
+  await js(`document.querySelector('.todo-source')?.scrollIntoView({ block: 'start' })`);
   await wait(300);
   await shot(w, 'S4-connected');
   // The file open in Excel: Lock In holds what you add and says so.
@@ -4613,9 +4614,14 @@ async function smokeTest(): Promise<void> {
     await js(`document.querySelector('.quiz-next')?.click()`);
     await wait(700);
     await shot(windows.main, '02-quiz-todos');
-    await clickChip('Spreadsheet');
+    await clickChip('In my spreadsheet');
     await wait(900);
     await shot(windows.main, '02b-quiz-sheet');
+    await clickChip('In Lock In');
+    await wait(400);
+    await js(`[...document.querySelectorAll('.quiz .store-pick button')].find((b) => b.textContent.includes('Google'))?.click()`);
+    await wait(900);
+    await shot(windows.main, '02c-quiz-lockin-google');
   }
   if (!profile) {
     profile = buildDefaultProfile('founder');
