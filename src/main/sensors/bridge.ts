@@ -5,6 +5,21 @@ import { WebSocketServer, WebSocket } from 'ws';
 
 export const BRIDGE_PORT = 47615;
 
+/**
+ * The name the extension gives itself in a browser (see browserName() in the extension), from the
+ * browser's bundle id: null for one it can't run in (Safari), undefined when the browser doesn't
+ * say (Arc, Dia and Vivaldi all call themselves Chrome).
+ */
+export function extensionBrand(bundleId: string): string | null | undefined {
+  const b = bundleId.toLowerCase();
+  if (b.startsWith('com.apple.safari')) return null;
+  if (b.startsWith('com.google.chrome')) return 'Chrome';
+  if (b.startsWith('com.brave.browser')) return 'Brave';
+  if (b.startsWith('com.microsoft.edgemac')) return 'Edge';
+  if (b.startsWith('com.operasoftware.opera')) return 'Opera';
+  return undefined;
+}
+
 export interface TabState {
   tabId: number;
   windowId: number;
@@ -131,9 +146,22 @@ export class Bridge {
 
   /** The active tab of the browser window that most recently had focus. */
   activeTab(): (TabState & { browser: string }) | null {
+    return this.tabFor(undefined);
+  }
+
+  /**
+   * The extension's tab for the browser in front (by its bundle id), or null when no extension in
+   * that browser is connected: then Lock In asks the browser itself. Without this, YouTube in
+   * Safari read as whatever tab was last open in Chrome.
+   */
+  tabFor(bundleId: string | undefined): (TabState & { browser: string }) | null {
+    const brand = bundleId ? extensionBrand(bundleId) : undefined;
+    if (brand === null) return null;
     let best: Conn | null = null;
     for (const c of this.conns) {
       if (!c.tab) continue;
+      // "Chromium" is what a browser that doesn't name itself reports (and Brave, sometimes).
+      if (brand && c.browser !== brand && c.browser !== 'Chromium' && c.browser !== 'browser') continue;
       if (!best || (c.focused && !best.focused) || (c.focused === best.focused && c.updatedAt > best.updatedAt)) best = c;
     }
     return best?.tab ? { ...best.tab, browser: best.browser } : null;

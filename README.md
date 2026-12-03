@@ -221,6 +221,8 @@ The **Friends** tab. Start a crew and send friends the invite code (each of them
 
 How it travels: there's no Lock In server. A crew shares one topic on [ntfy](https://ntfy.sh) (ntfy.sh by default; any ntfy server works, set it under *Crew settings*), and every message is encrypted (AES-256-GCM) with a key derived from the invite code, so the relay only sees an unguessable topic and ciphertext. The rules are kept by the person they protect: your app counts the bombs each friend has landed on you today and ignores a fourth, and ignores bombs that arrive more than 2 minutes late.
 
+ntfy.sh's free tier allows 250 messages a day for everyone on one internet connection, so a team in one office shares them. Lock In sends only what changed (once it has settled), a "still here" every 20 minutes (10 while you're locked in), and nothing while you're away. It also checks what's left of the day and sends even less when it runs low; the Friends page says so. For a big team in one office, run your own ntfy server and set it under *Crew settings*.
+
 ## Streaks and achievements
 
 A day counts toward your **streak** with 25 focused minutes. **Achievements** come from what Lock In already sees: *First lock*, *Relapse survivor* (survived 3 YouTube relapses before lunch), *Clean sheet*, *Iron butt* (90 minutes, zero drifts), *Early bird*, *Night owl*, *Deep diver*, *Three-peat*, *Week of steel*, *To-do terminator*, *Comeback kid*, *Bomb squad*, *Took the hit*, *Return to sender* and *Roast magnet*. They're on the Progress page; new ones pop up as you earn them and show in your crew's feed.

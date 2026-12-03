@@ -188,7 +188,7 @@ test('a shared Google link: new to-dos stay in Lock In until the sheet has them'
   body = 'Task,Done\nDeck,FALSE\nMemo,FALSE\n';
   const s2 = await p.fetch(NOW + 2000);
   assert.deepEqual(s2.open.map((x) => x.id.startsWith('row:')), [true, true]);
-  assert.deepEqual(state!.pending, []);
+  assert.deepEqual(state!.pending!.filter((x) => !x.flushed), [], 'nothing held any more');
   // One you add and then delete before it reaches the sheet just goes.
   await p.add('Never mind');
   const s3 = await p.fetch(NOW + 3000);

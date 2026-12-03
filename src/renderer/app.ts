@@ -3664,6 +3664,19 @@ function crewView(v: CrewView): Node[] {
     h('div', { class: 'crew-head' }, h('h1', { class: 'display' }, v.crewName || 'Your crew'), inviteBtn),
     h('p', { class: 'lede crew-sub' }, h('span', { class: `bombs-left${v.bombsLeft ? '' : ' empty'}` }, `💣 ${v.bombsLeft} of ${v.bombsPerDay} bombs left today`), h('span', { class: `conn${v.connected ? ' on' : ''}` }, conn)),
   );
+  // ntfy.sh's free allowance is shared by everyone on the same Wi-Fi.
+  if (v.messages?.low) {
+    const at = new Date(v.messages.resetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    out.push(
+      h(
+        'p',
+        { class: 'sheet-linked warn crew-quota', role: 'status' },
+        v.messages.left
+          ? `${v.messages.left} of today's ${v.messages.perDay} free crew messages left on this Wi-Fi (everyone on it shares them). Lock In is sending less until ${at}, so friends may see you a little late.`
+          : `This Wi-Fi has used up today's ${v.messages.perDay} free crew messages (everyone on it shares them). Friends see you again after ${at}.`,
+      ),
+    );
+  }
   if (inviteOpen) {
     const copy = h('button', { class: 'btn btn-small btn-ink', type: 'button' }, 'Copy code');
     copy.addEventListener('click', async () => {

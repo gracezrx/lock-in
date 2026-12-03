@@ -102,3 +102,33 @@ test('bridge: Lock In Extended can call the app and gets its state pushed', asyn
     bridge.stop();
   }
 });
+
+test('bridge: the tab comes from the browser in front, not whichever one has the extension', async () => {
+  const bridge = new Bridge(() => {}, () => {});
+  bridge.start();
+  await wait(100);
+  try {
+    const chrome = await connect('chrome-extension://abc');
+    chrome.send(JSON.stringify({ type: 'hello', browser: 'Chrome', version: '1.0.0' }));
+    chrome.send(JSON.stringify({ type: 'tab', tabId: 1, windowId: 1, url: 'https://docs.google.com/document/d/x', title: 'Deck notes', audible: false, playing: false, incognito: false, focused: false }));
+    await wait(100);
+    assert.equal(bridge.tabFor('com.google.Chrome')?.url, 'https://docs.google.com/document/d/x');
+    // Chrome's last tab says nothing about Safari or Edge: Lock In asks those browsers itself.
+    assert.equal(bridge.tabFor('com.apple.Safari'), null);
+    assert.equal(bridge.tabFor('com.microsoft.edgemac'), null);
+    // Arc and Dia call themselves Chrome, so their extension's tab counts.
+    assert.equal(bridge.tabFor('company.thebrowser.Browser')?.url, 'https://docs.google.com/document/d/x');
+
+    const brave = await connect('chrome-extension://def');
+    brave.send(JSON.stringify({ type: 'hello', browser: 'Brave', version: '1.0.0' }));
+    brave.send(JSON.stringify({ type: 'tab', tabId: 9, windowId: 2, url: 'https://www.youtube.com/watch?v=y', title: 'Cats', audible: true, playing: true, incognito: false, focused: true }));
+    await wait(100);
+    assert.equal(bridge.tabFor('com.brave.Browser')?.url, 'https://www.youtube.com/watch?v=y');
+    assert.equal(bridge.tabFor('com.google.Chrome')?.url, 'https://docs.google.com/document/d/x', "Brave's tab isn't Chrome's");
+    chrome.close();
+    brave.close();
+    await wait(100);
+  } finally {
+    bridge.stop();
+  }
+});

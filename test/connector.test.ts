@@ -160,10 +160,10 @@ test('the real connector script: a team shares one Google Sheet, each with their
   assert.deepEqual(g1.open.map((t) => t.title).sort(), ['Book the offsite', 'Send the investor update']);
   assert.deepEqual(g1.doneToday.map((t) => [t.title, !!t.localOnly]), [['Called the bank', false]]);
 
-  // Ticked in Lock In: the checkbox in the sheet.
+  // Ticked in Lock In: the checkbox in the sheet (on the next read, which the app does right after).
   await grace.complete(g1.open.find((t) => t.title === 'Send the investor update')!.id);
-  assert.equal(gTab.cell(1, 0), true);
   const g2 = await grace.fetch(NOW + 2000);
+  assert.equal(gTab.cell(1, 0), true);
   assert.deepEqual(g2.open.map((t) => t.title), ['Book the offsite']);
   assert.deepEqual(g2.doneToday.map((t) => t.title).sort(), ['Called the bank', 'Send the investor update']);
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { codeSecret, crewKeys, formatCode, newCode, normalizeCode, open, seal } from '../src/main/crew/code';
-import { BOMB_FRESH_MS, BOMBS_PER_DAY, Crew, ONLINE_MS, clean, packTodos, parseMsg, type BombOutcome, type CrewData, type LocalStatus } from '../src/main/crew/crew';
+import { BOMB_FRESH_MS, BOMBS_PER_DAY, Crew, HEARTBEAT_MS, LOCKED_HEARTBEAT_MS, ONLINE_MS, SETTLE_MS, clean, packTodos, parseMsg, type BombOutcome, type CrewData, type LocalStatus } from '../src/main/crew/crew';
 import { relayUrls, type Relay, type RelayMessage } from '../src/main/crew/relay';
 import { DEFAULT_CREW } from '../src/shared/templates';
 import type { CrewSettings, CrewStats } from '../src/shared/types';
@@ -197,13 +197,12 @@ test('no bombs on friends who are locked in, away, or offline; none past 3 a day
   assert.match((await grace.crew.throwBomb(sam.crew.me, 'hi')).error ?? '', /locked in/);
   assert.match((await grace.crew.throwBomb(lee.crew.me, 'hi')).error ?? '', /isn't at their computer/);
   lee.local.state = 'free';
-  clock.now += 21_000;
   await everyoneTicks(people);
-  clock.now += 21_000;
+  clock.now += SETTLE_MS + 1000;
   await everyoneTicks(people);
   for (let i = 0; i < 3; i++) assert.equal((await grace.crew.throwBomb(lee.crew.me, `bomb ${i}`)).ok, true);
   assert.match((await grace.crew.throwBomb(lee.crew.me, 'one more')).error ?? '', /No bombs left today/);
-  // A friend who goes quiet for 25 minutes is offline.
+  // A friend who goes quiet for 45 minutes is offline.
   clock.now += ONLINE_MS + 1000;
   const lv = grace.member(lee.crew.me);
   assert.equal(lv.state, 'offline');
@@ -251,7 +250,7 @@ test("bombs sent while you were offline don't go off when you come back", async 
   assert.ok(sam.crew.view().feed.some((f) => f.text.includes('while you were away')));
 });
 
-test('drifting settles for 20 seconds before friends hear about it; locking in is instant', async () => {
+test('drifting settles for a minute before friends hear about it; locking in is instant', async () => {
   const { clock, hub, people } = crewOf('Grace', 'Sam');
   const [grace, sam] = people;
   await everyoneTicks(people);
@@ -263,7 +262,7 @@ test('drifting settles for 20 seconds before friends hear about it; locking in i
   await flush();
   assert.equal(hub.published, before, 'not yet');
   assert.equal(grace.member(sam.crew.me).state, 'free');
-  clock.now += 16_000;
+  clock.now += SETTLE_MS - 4000;
   sam.crew.tick();
   await flush();
   assert.equal(grace.member(sam.crew.me).state, 'drifting');
@@ -313,7 +312,7 @@ test('friends who share their to-dos: the crew sees the list, and the feed says 
   // Sam ticks one off: friends hear about it once it settles.
   sam.local.todos = packTodos(['Email the TA'], ['Problem set 4', 'Read chapter 3']);
   await everyoneTicks(people);
-  clock.now += 21_000;
+  clock.now += SETTLE_MS + 1000;
   await everyoneTicks(people);
   const feed = grace.crew.view().feed.filter((f) => f.kind === 'done').map((f) => f.text);
   assert.deepEqual(feed, ['Sam finished “Problem set 4”.']);
@@ -336,14 +335,14 @@ test("today's numbers: minutes locked in (the live session included), done count
   assert.equal(seen().stats.openTodos, 2);
   clock.now += 2 * 60_000;
   assert.equal(seen().lockedToday, 52, 'the session keeps counting between updates');
-  // Locked in, Sam's numbers go out every 3 minutes, so friends never guess for long.
-  sam.local.stats = { ...sam.local.stats, todayMin: 52 };
-  clock.now += 61_000;
+  // Locked in, Sam's numbers go out every 10 minutes; in between, friends fill in the minutes.
+  sam.local.stats = { ...sam.local.stats, todayMin: 60 };
+  clock.now += LOCKED_HEARTBEAT_MS - 2 * 60_000 + 1000;
   await everyoneTicks(people);
-  assert.equal(seen().stats.todayMin, 52);
-  assert.equal(seen().lockedToday, 52);
-  clock.now += 10 * 60_000;
-  assert.equal(seen().lockedToday, 56, 'filled in for 4 minutes at most');
+  assert.equal(seen().stats.todayMin, 60);
+  assert.equal(seen().lockedToday, 60);
+  clock.now += 20 * 60_000;
+  assert.equal(seen().lockedToday, 71, 'filled in for 11 minutes at most');
   sam.local.stats = { ...sam.local.stats, todayMin: 60 };
   // Finishing something is news (once it settles), even without sharing titles.
   sam.local.stats = { ...sam.local.stats, doneToday: 5, openTodos: 1 };
@@ -362,4 +361,109 @@ test("today's numbers: minutes locked in (the live session included), done count
   grace.local.sessionMin = 15;
   grace.local.stats = { ...STATS, todayMin: 55 };
   assert.equal(grace.crew.view().members[0].lockedToday, 55);
+});
+
+/** A hub that answers like ntfy.sh: 250 messages a day for everyone on one connection. */
+function limited(hub: Hub, limit: number) {
+  let used = 0;
+  const resetAt = hub.clock.now + 24 * 3600_000;
+  return {
+    get used() {
+      return used;
+    },
+    wrap(relay: ReturnType<Hub['relay']>) {
+      const publish = relay.publish.bind(relay);
+      relay.publish = async (t, text) => {
+        if (used >= limit) return false; // 429
+        used++;
+        return publish(t, text);
+      };
+      relay.quota = async () => ({ limit, remaining: Math.max(0, limit - used), resetAt });
+      return relay;
+    },
+  };
+}
+
+test("a whole day on one Wi-Fi: a team of five fits in ntfy.sh's 250 messages", async () => {
+  const clock = { now: new Date('2026-11-30T08:00:00').getTime() };
+  const hub = new Hub(clock);
+  const wifi = limited(hub, 250);
+  const names = ['Grace', 'Sam', 'Lee', 'Ana', 'Kai'];
+  const people = names.map((n) => {
+    const relay = wifi.wrap(hub.relay());
+    const settings: CrewSettings = { ...DEFAULT_CREW, name: n };
+    let data: CrewData | null = null;
+    const local: LocalStatus = { state: 'free', since: clock.now, stats: { ...STATS } };
+    const crew = new Crew({ settings: () => settings, saveSettings: (p) => Object.assign(settings, p), relay, load: () => data, save: (d) => (data = structuredClone(d)), local: () => local, onBomb: () => 'hit', onChange: () => undefined, log: () => undefined, now: () => clock.now });
+    relay.bind((m) => crew.receive(m), (on) => crew.setConnection(on));
+    return { crew, settings, local };
+  });
+  const code = people[0].crew.create('Team', 'Grace');
+  for (const p of people.slice(1)) p.crew.join(code, p.settings.name);
+  // Ten hours at the desk, ticking every 5 seconds like the app: each person locks in for two
+  // 50-minute sessions, drifts now and then, steps away for lunch, and ticks off to-dos.
+  const states = (min: number, i: number): LocalStatus['state'] => {
+    const m = (min + i * 37) % 300;
+    if (min >= 240 && min < 300) return 'away';
+    if (m < 50 || (m >= 150 && m < 200)) return 'locked';
+    if (m % 47 < 3) return 'drifting';
+    return 'free';
+  };
+  for (let s = 0; s < 10 * 3600; s += 5) {
+    clock.now += 5000;
+    const min = Math.floor(s / 60);
+    people.forEach((p, i) => {
+      p.local.state = states(min, i);
+      p.local.stats = { ...STATS, todayMin: min, doneToday: Math.floor(min / 90), openTodos: 6 - Math.floor(min / 90) };
+      p.crew.tick();
+    });
+    if (s % 60 === 0) await flush();
+  }
+  await flush();
+  console.log(`# five people, ten hours: ${wifi.used} messages`);
+  assert.ok(wifi.used <= 250, `used ${wifi.used} messages`);
+  // And nobody looks offline at the end of the day.
+  const seen = people[0].crew.view().members.filter((m) => !m.me);
+  assert.deepEqual(seen.map((m) => m.state).filter((s) => s === 'offline'), []);
+});
+
+test('the relay says no (the daily limit): Lock In waits longer each time instead of asking every few seconds', async () => {
+  const { clock, hub, people } = crewOf('Grace', 'Sam');
+  const [grace] = people;
+  await everyoneTicks(people);
+  let refused = 0;
+  const relay = (grace.crew as unknown as { d: { relay: ReturnType<Hub['relay']> } }).d.relay;
+  relay.publish = async () => {
+    refused++;
+    return false;
+  };
+  grace.local.state = 'locked';
+  // Five minutes of ticks every 5 seconds: a handful of tries, not sixty.
+  for (let i = 0; i < 60; i++) {
+    grace.crew.tick();
+    await flush();
+    clock.now += 5000;
+  }
+  assert.ok(refused >= 2 && refused <= 6, `tried ${refused} times`);
+  void hub;
+});
+
+test('bombs and "last seen" go by the relay\'s clock, so a Mac whose clock is off still gets hit', async () => {
+  const { clock, people } = crewOf('Grace', 'Sam');
+  const [grace, sam] = people;
+  await everyoneTicks(people);
+  // Grace's Mac is 10 minutes slow: by her clock, the bomb is old news.
+  const real = clock.now;
+  const slow = (grace.crew as unknown as { d: { now: () => number } }).d;
+  slow.now = () => clock.now - 10 * 60_000;
+  assert.equal((await grace.crew.throwBomb(sam.crew.me, 'focus')).ok, true);
+  await flush();
+  assert.deepEqual(sam.bombs.map((b) => b.insult), ['focus']);
+  // And she isn't shown offline just because her clock says she spoke long ago.
+  clock.now = real + 30 * 60_000;
+  slow.now = () => clock.now - 10 * 60_000;
+  grace.crew.tick();
+  await flush();
+  void HEARTBEAT_MS;
+  assert.notEqual(sam.member(grace.crew.me).state, 'offline');
 });

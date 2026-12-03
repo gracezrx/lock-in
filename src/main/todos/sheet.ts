@@ -504,7 +504,12 @@ export interface Pending {
   seen: number;
   /** In the sheet now (kept until the day ends when done, for Done today). */
   flushed?: boolean;
+  /** When it went in, so a list still showing it can tick it off for a while after. */
+  flushedAt?: number;
 }
+
+/** Added in Lock In, now in the sheet: its id still works this long (a page drawn before then). */
+const FLUSHED_KEEP_MS = 6 * 3600_000;
 
 export function track(prev: TrackState | null, tasks: Task[], now: number, deletedCountsAsDone: boolean): { state: TrackState; doneToday: Task[] } {
   const day = dayKey(now);
@@ -1354,7 +1359,11 @@ export class SheetProvider implements TodoProvider {
         ticks.map((r) => ({ row: r.row, col: this.map!.done!, value: this.doneValue() })),
         pending.map((p) => ({ title: p.title, due: p.due, priority: p.priority, project: p.project, done: !!p.done, added: localDate(p.at) })),
       );
-      for (const p of pending) p.flushed = true;
+      const at = this.now();
+      for (const p of pending) {
+        p.flushed = true;
+        p.flushedAt = at;
+      }
       this.waiting = undefined;
       return true;
     } catch (e) {
@@ -1370,6 +1379,14 @@ export class SheetProvider implements TodoProvider {
     return !!map && map.done !== null && isDone(this.table?.[r.row]?.[map.done] ?? null);
   }
 
+  /**
+   * A Google Sheet or Numbers takes seconds to write and read back, so the list shows a change
+   * (a new to-do, a tick) from what Lock In already has, and the sheet catches up in the background.
+   */
+  get slow(): boolean {
+    return this.mode === 'script' || this.mode === 'numbers' || this.mode === 'link';
+  }
+
   async fetch(now = Date.now(), force = false): Promise<TodoSnapshot> {
     await this.ensureOwnTab();
     let l = await this.load(force);
@@ -1377,6 +1394,8 @@ export class SheetProvider implements TodoProvider {
     if (this.map!.task === null) throw new Error('Could not find a column of tasks. Pick it on the To-dos page.');
     const sig = `${l.tab}|${this.map!.header}|${this.map!.task}|${a.owner}`;
     let prev = this.d.loadState();
+    // What you add or tick while this read is under way is kept (it used to be written over).
+    const start = { pending: new Set((prev?.pending ?? []).map((p) => p.id)), local: new Set(Object.keys(prev?.local ?? {})) };
     // A different tab or table: start today's count fresh, keeping your ticks and new to-dos.
     if (prev && prev.sig !== sig) {
       const present = new Set(this.rows.map((r) => r.id));
@@ -1386,11 +1405,42 @@ export class SheetProvider implements TodoProvider {
     }
     // Anything held in Lock In goes into the sheet now, if it can; then read what the sheet says.
     if (prev && (await this.flush(prev))) {
+      this.keepNewer(prev, start);
       this.d.saveState(prev);
       l = await this.load(true);
       a = this.analyze(l, now);
     }
+    this.sig = sig;
+    return this.compose(prev, now, start);
+  }
+
+  /** The list from the last read plus what you've done since, without asking the sheet. Null before the first read. */
+  snapshot(now = this.now()): TodoSnapshot | null {
+    if (!this.map || this.map.task === null || !this.sig) return null;
+    const prev = this.d.loadState();
+    return this.compose(prev, now, { pending: new Set((prev?.pending ?? []).map((p) => p.id)), local: new Set(Object.keys(prev?.local ?? {})) });
+  }
+
+  private sig = '';
+
+  /** Adds, ticks and removals saved while a read was under way, so saving its state doesn't lose them. */
+  private keepNewer(state: TrackState, start: { pending: Set<string>; local: Set<string> }): void {
+    const latest = this.d.loadState();
+    if (!latest) return;
+    const mine = new Map((state.pending ?? []).map((p) => [p.id, p]));
+    const now = new Set((latest.pending ?? []).map((p) => p.id));
+    state.pending = (state.pending ?? []).filter((p) => !start.pending.has(p.id) || now.has(p.id) || p.flushed);
+    for (const p of latest.pending ?? []) {
+      const m = mine.get(p.id);
+      if (!m && !start.pending.has(p.id)) state.pending.push(p);
+      else if (m && p.done && !m.done) m.done = p.done;
+    }
+    for (const [id, v] of Object.entries(latest.local ?? {})) if (!start.local.has(id)) state.local = { ...(state.local ?? {}), [id]: v };
+  }
+
+  private compose(prev: TrackState | null, now: number, start: { pending: Set<string>; local: Set<string> }): TodoSnapshot {
     const map = this.map!;
+    const sig = this.sig;
     const present = new Set(this.rows.map((r) => r.id));
     const local = { ...(prev?.local ?? {}) };
     for (const r of this.rows) {
@@ -1406,10 +1456,16 @@ export class SheetProvider implements TodoProvider {
     // New to-dos made in Lock In: shown until the sheet has them, kept on Done today once ticked.
     const today = dayKey(now);
     const count = (title: string) => this.rows.filter((r) => norm(r.title) === norm(title)).length;
-    const pending = (prev?.pending ?? []).filter((p) => {
-      if (!p.flushed && count(p.title) > p.seen) p.flushed = true; // someone typed it into the sheet
+    state.pending = (prev?.pending ?? []).map((p) => ({ ...p }));
+    this.keepNewer(state, start);
+    for (const r of this.rows) if (state.local?.[r.id] && !r.completed) r.completed = true;
+    const pending = state.pending.filter((p) => {
+      if (!p.flushed && count(p.title) > p.seen) {
+        p.flushed = true; // someone typed it into the sheet
+        p.flushedAt = now;
+      }
       if (p.done && dayKey(p.done) !== today) return false;
-      return !p.flushed || !!p.done;
+      return !p.flushed || !!p.done || now - (p.flushedAt ?? 0) < FLUSHED_KEEP_MS;
     });
     state.pending = pending;
     this.d.saveState(state);
@@ -1417,7 +1473,7 @@ export class SheetProvider implements TodoProvider {
     const extraDone = pending.filter((p) => p.done).map<Task>((p) => ({ id: p.id, title: p.title, completed: true, completedAt: p.done, localOnly: !p.flushed }));
     return {
       open: [...this.rows.filter((r) => !r.completed).map(({ row: _r, ...task }) => task), ...extraOpen],
-      doneToday: [...doneToday.map((d) => (local[d.id] ? { ...d, localOnly: true } : d)), ...extraDone],
+      doneToday: [...doneToday.map((d) => (state.local?.[d.id] ? { ...d, localOnly: true } : d)), ...extraDone],
       fetchedAt: now,
     };
   }
@@ -1442,10 +1498,16 @@ export class SheetProvider implements TodoProvider {
     const now = this.now();
     const st = this.stateNow(now);
     const p = st.pending?.find((x) => x.id === id);
-    if (p) {
+    if (p && !p.flushed) {
       p.done = now;
       this.d.saveState(st);
       return true;
+    }
+    // Added in Lock In and in the sheet now (the list was drawn before it went in): its row.
+    if (p) {
+      const row = this.rows.filter((r) => norm(r.title) === norm(p.title) && !r.completed).pop();
+      if (!row) return false;
+      id = row.id;
     }
     // A file may have changed since the last read (rows inserted): find the row again first.
     if (this.writesBack && (this.mode === 'xlsx' || this.mode === 'csv')) this.analyze(await this.load(true), now);
@@ -1455,7 +1517,8 @@ export class SheetProvider implements TodoProvider {
     // Remembered right away; the next read writes it into the sheet (or keeps it, for a sheet that can't be written).
     st.local = { ...(st.local ?? {}), [id]: { title: task.title, at: now } };
     this.d.saveState(st);
-    if (this.writesBack) {
+    // A slow sheet gets it on the next read, in the background.
+    if (this.writesBack && !this.slow) {
       try {
         await this.write([{ row: task.row, col: map.done!, value: this.doneValue() }], []);
         this.waiting = undefined;

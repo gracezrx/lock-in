@@ -30,7 +30,8 @@ export class Sampler {
     const h = this.d.helper.latest();
     if (!h) void this.d.fallback.pollFront();
     const front = h ? { app: h.app ?? '', bundleId: h.bundleId } : this.d.fallback.latestFront();
-    if (front && isBrowserApp(front.app, front.bundleId) && !this.d.bridge.connected) {
+    // Ask the browser itself when no extension in it is connected (one in Chrome doesn't see Safari).
+    if (front && isBrowserApp(front.app, front.bundleId) && !this.d.bridge.tabFor(front.bundleId)) {
       void this.d.fallback.pollTab(front.bundleId, front.app);
     }
   }
@@ -52,7 +53,7 @@ export class Sampler {
     let documentPath: string | undefined;
 
     if (browser) {
-      const tab = this.d.bridge.activeTab();
+      const tab = this.d.bridge.tabFor(bundleId);
       if (tab) {
         url = tab.url;
         title = tab.title || title;

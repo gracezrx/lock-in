@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import type { CrewFeedItem, CrewMemberView, CrewSettings, CrewState, CrewStats, CrewTodos, CrewView } from '../../shared/types';
 import { codeSecret, crewKeys, formatCode, newCode, open, seal, type CrewKeys } from './code';
-import type { Relay, RelayMessage } from './relay';
+import type { Relay, RelayMessage, RelayQuota } from './relay';
 
 export const BOMBS_PER_DAY = 3;
 export const MAX_INSULT = 140;
@@ -33,17 +33,30 @@ export const INSULTS = [
   'The group chat has voted: lock in.',
 ];
 
+// ntfy.sh lets everyone on one internet connection (one Wi-Fi) send 250 messages a day between
+// them. A team in one office shares that, so each Lock In sends as little as it can: what changed,
+// once it has settled, and a "still here" every 20 minutes. It also reads what's left of the day's
+// allowance and sends even less when it runs low.
+
 /** Nothing heard for this long: offline. */
-export const ONLINE_MS = 25 * 60_000;
+export const ONLINE_MS = 45 * 60_000;
 /** A bomb that took longer than this to arrive (you were offline) doesn't go off. */
 export const BOMB_FRESH_MS = 2 * 60_000;
-const HEARTBEAT_MS = 10 * 60_000;
+export const HEARTBEAT_MS = 20 * 60_000;
 /** While you're locked in, your minutes go out more often, so friends' numbers stay close. */
-const LOCKED_HEARTBEAT_MS = 3 * 60_000;
+export const LOCKED_HEARTBEAT_MS = 10 * 60_000;
 /** Friends' minutes are filled in between updates for at most this long. */
-const LIVE_CAP_MIN = 4;
-/** Drifting and free must settle this long before friends hear about it (no flicker). */
-const SETTLE_MS = 20_000;
+const LIVE_CAP_MIN = 11;
+/** Drifting, free and away must settle this long before friends hear about it (no flicker). */
+export const SETTLE_MS = 60_000;
+/** Low on the day's messages: "still here" less often, and changes settle longer. */
+const LOW_MESSAGES = 100;
+const LOW_HEARTBEAT_MS = 40 * 60_000;
+const LOW_SETTLE_MS = 5 * 60_000;
+/** Almost out: only locking in, bombs and their answers go out. */
+const SAVING_MESSAGES = 30;
+/** How often to read what's left of the allowance. */
+const QUOTA_EVERY_MS = 30 * 60_000;
 
 export type BombOutcome = 'hit' | 'soft' | 'bounced';
 type LiveState = Exclude<CrewState, 'offline'>;
@@ -148,6 +161,8 @@ export interface CrewDeps {
   log: (m: string) => void;
   now?: () => number;
 }
+
+const clockOf = (t: number) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 const EMPTY_STATS: CrewStats = { todayMin: 0, weekMin: 0, streak: 0, roastedWeek: 0, bombsThrownWeek: 0, achievements: 0 };
 
@@ -255,6 +270,12 @@ export class Crew {
   private lastSig = '';
   private lastPublish = 0;
   private pending: { sig: string; since: number } | null = null;
+  /** A refused or failed send: wait before the next try (it used to retry every few seconds, which
+   * spends the allowance and gets the connection banned). */
+  private failures = 0;
+  private retryAt = 0;
+  private quota: RelayQuota | null = null;
+  private quotaAt = 0;
   private saveTimer: NodeJS.Timeout | null = null;
 
   constructor(private d: CrewDeps) {
@@ -302,7 +323,9 @@ export class Crew {
   setConnection(on: boolean, error?: string): void {
     this.connected = on;
     this.error = on ? undefined : error || this.error;
-    if (on) this.lastSig = ''; // say hello again
+    // Say hello again after a while away (not on every reconnect: a flaky connection would spend
+    // the day's messages on hellos).
+    if (on && this.now() - this.lastPublish > HEARTBEAT_MS / 2) this.lastSig = '';
     this.d.onChange();
   }
 
@@ -346,6 +369,7 @@ export class Crew {
     if (!this.keys) return false;
     const st = this.d.settings();
     const msg = { v: 1, from: this.data.me, name: st.name || 'Me', crew: st.crewName || undefined, at: this.now(), ...m };
+    if (this.quota) this.quota.remaining -= 1;
     return this.d.relay.publish(this.keys.topic, seal(this.keys.key, msg));
   }
 
@@ -368,7 +392,9 @@ export class Crew {
     } else {
       const m = (this.data.members[msg.from] ??= { id: msg.from, name: msg.name, state: 'free', since: msg.at, stats: { ...EMPTY_STATS }, lastSeen: 0 });
       m.name = msg.name;
-      m.lastSeen = Math.max(m.lastSeen, Math.min(msg.at, now));
+      // When the relay got it, by the relay's clock (a Mac whose clock is off doesn't look offline).
+      const heard = raw.time > 0 ? Math.min(raw.time, msg.at + 60_000) : msg.at;
+      m.lastSeen = Math.max(m.lastSeen, Math.min(heard, now));
       if (msg.t === 'status' && msg.at >= (m.statusAt ?? 0)) {
         const lockedNow = msg.state === 'locked' && m.state !== 'locked' && now - msg.at < 5 * 60_000;
         // Finished since their last status (same day): tell the crew. Their first status after you
@@ -380,19 +406,20 @@ export class Crew {
         for (const title of finished.reverse()) this.feed('done', `${msg.name} finished “${title}”.`, msg.at);
       }
     }
-    if (msg.t === 'bomb') this.bombArrived(msg, now);
+    if (msg.t === 'bomb') this.bombArrived(msg, now, raw.time > 0 ? raw.time : msg.at);
     if (msg.t === 'result') this.resultArrived(msg);
     if (msg.t === 'ach' && msg.achName) this.feed('achievement', `${msg.name} unlocked ${msg.achName}.`, msg.at);
     this.persist();
     this.d.onChange();
   }
 
-  private bombArrived(b: BombMsg, now: number): void {
+  /** `sentAt`: when the relay got it, by the relay's clock (so the thrower's clock can be off). */
+  private bombArrived(b: BombMsg, now: number, sentAt: number): void {
     if (b.to !== this.data.me) {
       this.feed('bomb', `${b.name} bombed ${b.toName || 'someone'}: “${b.insult}”`, b.at);
       return;
     }
-    if (now - b.at > BOMB_FRESH_MS) {
+    if (now - sentAt > BOMB_FRESH_MS) {
       this.feed('bomb', `${b.name} bombed you while you were away: “${b.insult}”`, b.at);
       return;
     }
@@ -465,7 +492,8 @@ export class Crew {
     if (!sent) {
       this.data.thrown.ids = this.data.thrown.ids.filter((x) => x !== id);
       this.data.events = this.data.events.filter((e) => e !== ev);
-      return { ok: false, error: "Couldn't reach the relay. Check your internet and try again." };
+      void this.checkQuota(true);
+      return { ok: false, error: this.quota && this.quota.remaining <= 0 ? `Your Wi-Fi has used up today's ${this.quota.limit} free crew messages on ntfy.sh. Your bomb is still yours: try again after ${clockOf(this.quota.resetAt)}.` : "Couldn't reach the relay. Check your internet and try again." };
     }
     this.trimEvents();
     this.feed('bomb', `You bombed ${m.name}: “${text}”`, now);
@@ -480,27 +508,55 @@ export class Crew {
   tick(): void {
     if (!this.keys || !this.connected) return;
     const now = this.now();
+    if (now - this.quotaAt > QUOTA_EVERY_MS) void this.checkQuota();
+    if (now < this.retryAt) return;
     const local = this.d.local();
+    const left = this.quota && now < this.quota.resetAt ? this.quota.remaining : Infinity;
+    const low = left < LOW_MESSAGES;
+    const saving = left < SAVING_MESSAGES;
     // To-dos are news too, but they settle like drifting does (no flicker while you tick a few off).
     const sig = JSON.stringify([local.state, local.goal ?? '', local.distraction ?? '', local.todos ? [local.todos.open, local.todos.done] : null, local.stats.doneToday ?? null, local.stats.openTodos ?? null]);
-    let due = now - this.lastPublish > (local.state === 'locked' ? LOCKED_HEARTBEAT_MS : HEARTBEAT_MS);
+    const every = local.state === 'locked' ? LOCKED_HEARTBEAT_MS : low ? LOW_HEARTBEAT_MS : HEARTBEAT_MS;
+    // Away from the computer: nothing to report until you're back (friends see you go offline).
+    let due = !saving && local.state !== 'away' && now - this.lastPublish > every;
     if (sig !== this.lastSig) {
-      // Locking in (or out of) a session is news right away; drifting and free settle first.
+      // Locking in (or out of) a session is news right away; drifting, free and away settle first.
       const was = this.lastSig ? (JSON.parse(this.lastSig) as unknown[])[0] : null;
       const urgent = local.state === 'locked' || local.state === 'break' || was === 'locked' || was === 'break' || !this.lastSig;
       if (urgent) due = true;
-      else {
+      else if (!saving) {
         if (!this.pending || this.pending.sig !== sig) this.pending = { sig, since: now };
-        if (now - this.pending.since >= SETTLE_MS) due = true;
+        if (now - this.pending.since >= (low ? LOW_SETTLE_MS : SETTLE_MS)) due = true;
       }
     }
     if (!due) return;
+    const before = { sig: this.lastSig, at: this.lastPublish };
     this.lastSig = sig;
     this.lastPublish = now;
     this.pending = null;
     void this.send({ t: 'status', state: local.state, since: local.since, goal: local.goal, distraction: local.distraction, sessionMin: local.sessionMin, stats: local.stats, todos: local.todos } as Partial<Msg>).then((ok) => {
-      if (!ok) this.lastPublish = 0; // try again next tick
+      if (ok) {
+        this.failures = 0;
+        return;
+      }
+      // Try again later, waiting longer each time: 30 s, 1 min, 2 min… up to 15 minutes.
+      this.lastSig = before.sig;
+      this.lastPublish = before.at;
+      this.retryAt = this.now() + Math.min(15 * 60_000, 30_000 * 2 ** this.failures++);
+      void this.checkQuota(true);
     });
+  }
+
+  /** What's left of today's messages on the relay (ntfy.sh counts them per internet connection). */
+  private async checkQuota(force = false): Promise<void> {
+    const now = this.now();
+    if (!this.d.relay.quota || (!force && now - this.quotaAt < QUOTA_EVERY_MS) || (force && now - this.quotaAt < 60_000)) return;
+    this.quotaAt = now;
+    const q = await this.d.relay.quota().catch(() => null);
+    const wasLow = !!this.quota && this.quota.remaining < LOW_MESSAGES;
+    this.quota = q;
+    if (q && q.remaining < LOW_MESSAGES && !wasLow) this.d.log(`[crew] ${q.remaining} of ${q.limit} relay messages left today; sending less`);
+    this.d.onChange();
   }
 
   /** Tell the crew about an achievement. */
@@ -557,6 +613,7 @@ export class Crew {
       bombsPerDay: BOMBS_PER_DAY,
       feed: [...this.data.feed].sort((a, b) => b.at - a.at).slice(0, 30),
       insults: INSULTS,
+      messages: this.quota && now < this.quota.resetAt ? { left: Math.max(0, this.quota.remaining), perDay: this.quota.limit, resetAt: this.quota.resetAt, low: this.quota.remaining < LOW_MESSAGES } : undefined,
     };
   }
 

@@ -182,13 +182,17 @@ test('private connector mode: reads with the secret and ticks rows off', async (
     return new Response(JSON.stringify({ values: [['Task', 'Done'], ['Deck', false], ['Memo', true]] }), { status: 200 });
   }) as typeof fetch;
   const cfg = { ...DEFAULT_TODO.sheet, url: 'https://script.google.com/macros/s/AKfy/exec', token: 's3cret', tab: 'Today' };
-  const p = new SheetProvider({ cfg: () => cfg, http, loadState: () => null, saveState: () => undefined });
+  let state: TrackState | null = null;
+  const p = new SheetProvider({ cfg: () => cfg, http, loadState: () => state, saveState: (st) => (state = structuredClone(st)) });
   const snap = await p.fetch(NOW);
   assert.match(calls[0].url, /token=s3cret/);
   assert.match(calls[0].url, /tab=Today/);
   assert.equal(p.canComplete, true);
   assert.equal(await p.complete(snap.open[0].id), true);
-  const sent = JSON.parse(String(calls[1].init!.body));
+  // Google is slow, so the tick goes in on the next read (the app does one right after, in the background).
+  assert.equal(calls.filter((c) => c.init?.method === 'POST').length, 0);
+  assert.deepEqual((await p.fetch(NOW + 1000)).open.map((t) => t.title), []);
+  const sent = JSON.parse(String(calls.find((c) => c.init?.method === 'POST')!.init!.body));
   assert.deepEqual(sent, { token: 's3cret', tab: 'Today', action: 'complete', row: 1, taskCol: 0, doneCol: 1, title: 'Deck', value: true });
 });
 

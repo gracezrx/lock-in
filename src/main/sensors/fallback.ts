@@ -15,10 +15,26 @@ export interface BrowserTab {
   at: number;
 }
 
-function run(cmd: string, args: string[], timeoutMs = 1500): Promise<string> {
-  return new Promise((resolve) => {
+export type Run = (cmd: string, args: string[], timeoutMs?: number) => Promise<string>;
+
+const run: Run = (cmd, args, timeoutMs = 1500) =>
+  new Promise((resolve) => {
     execFile(cmd, args, { timeout: timeoutMs }, (err, stdout) => resolve(err ? '' : String(stdout)));
   });
+
+/**
+ * How long to wait before asking a browser again after `n` misses in a row. A miss is normal now
+ * and then (the browser is busy, or in front with no window open), so the first two retry at once;
+ * after that the waits grow to five minutes, and it never stops trying.
+ */
+export function tabRetryMs(n: number): number {
+  return n < 3 ? 0 : Math.min(5 * 60_000, 15_000 * 2 ** (n - 3));
+}
+
+export interface FallbackOptions {
+  run?: Run;
+  now?: () => number;
+  platform?: string;
 }
 
 const CHROME_FAMILY: Record<string, string> = {
@@ -37,35 +53,47 @@ export class FallbackSensor {
   private tab: BrowserTab | null = null;
   private busy = false;
   private tabBusy = false;
-  private tabFailures = new Map<string, number>();
+  /** Misses in a row per browser, and when to ask it again. */
+  private tabFailures = new Map<string, { n: number; until: number }>();
+  private run: Run;
+  private now: () => number;
+  private mac: boolean;
+
+  constructor(o: FallbackOptions = {}) {
+    this.run = o.run ?? run;
+    this.now = o.now ?? Date.now;
+    this.mac = (o.platform ?? process.platform) === 'darwin';
+  }
 
   async pollFront(): Promise<void> {
-    if (process.platform !== 'darwin' || this.busy) return;
+    if (!this.mac || this.busy) return;
     this.busy = true;
     try {
-      const asn = (await run('lsappinfo', ['front'])).trim();
+      const asn = (await this.run('lsappinfo', ['front'])).trim();
       if (!asn) return;
-      const info = await run('lsappinfo', ['info', asn]);
+      const info = await this.run('lsappinfo', ['info', asn]);
       // Handles both the default format ("Finder" ASN:… / bundleID="…") and the key=value format.
       const name = /^"([^"]+)"\s+ASN:/m.exec(info)?.[1] ?? /"LSDisplayName"="([^"]*)"/.exec(info)?.[1];
       const bundleId = /bundleID="([^"]*)"/.exec(info)?.[1] ?? /"CFBundleIdentifier"="([^"]*)"/.exec(info)?.[1];
-      if (name) this.front = { app: name, bundleId, at: Date.now() };
+      if (name) this.front = { app: name, bundleId, at: this.now() };
     } finally {
       this.busy = false;
     }
   }
 
   latestFront(maxAgeMs = 5000): FrontApp | null {
-    if (!this.front || Date.now() - this.front.at > maxAgeMs) return null;
+    if (!this.front || this.now() - this.front.at > maxAgeMs) return null;
     return this.front;
   }
 
-  /** Ask the browser for its active tab. Only used when the extension is not connected. */
+  /** Ask the browser for its active tab. Only used when that browser has no extension connected. */
   async pollTab(bundleId: string | undefined, appName: string): Promise<void> {
-    if (process.platform !== 'darwin' || this.tabBusy || !bundleId) return;
+    if (!this.mac || this.tabBusy || !bundleId) return;
     const key = bundleId.toLowerCase();
-    const failures = this.tabFailures.get(key) ?? 0;
-    if (failures >= 3) return;
+    // Lock In runs for days: a browser that didn't answer a few times is asked again later, not
+    // never (that left every site in it unseen, so nothing counted as a distraction).
+    const missed = this.tabFailures.get(key);
+    if (missed && this.now() < missed.until) return;
     let script: string | null = null;
     const chromeId = CHROME_FAMILY[key];
     if (chromeId) {
@@ -76,13 +104,15 @@ export class FallbackSensor {
     if (!script) return;
     this.tabBusy = true;
     try {
-      const out = await run('osascript', ['-e', script], 1200);
+      const out = await this.run('osascript', ['-e', script], 1200);
       if (!out.trim()) {
-        this.tabFailures.set(key, failures + 1);
+        const n = (missed?.n ?? 0) + 1;
+        this.tabFailures.set(key, { n, until: this.now() + tabRetryMs(n) });
         return;
       }
+      this.tabFailures.delete(key);
       const [url, ...rest] = out.replace(/\n$/, '').split('\n');
-      this.tab = { url: url?.trim(), title: rest.join(' ').trim() || undefined, at: Date.now() };
+      this.tab = { url: url?.trim(), title: rest.join(' ').trim() || undefined, at: this.now() };
       void appName;
     } finally {
       this.tabBusy = false;
@@ -90,7 +120,7 @@ export class FallbackSensor {
   }
 
   latestTab(maxAgeMs = 4000): BrowserTab | null {
-    if (!this.tab || Date.now() - this.tab.at > maxAgeMs) return null;
+    if (!this.tab || this.now() - this.tab.at > maxAgeMs) return null;
     return this.tab;
   }
 }

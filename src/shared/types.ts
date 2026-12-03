@@ -699,6 +699,8 @@ export interface CrewView {
   bombsPerDay: number;
   feed: CrewFeedItem[];
   insults: string[];
+  /** What's left of today's relay messages (ntfy.sh: 250 a day per internet connection). */
+  messages?: { left: number; perDay: number; resetAt: number; low: boolean };
 }
 
 export interface AchievementView {

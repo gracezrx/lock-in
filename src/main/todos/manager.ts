@@ -9,7 +9,7 @@ import type { Store } from '../store';
 import { dayKey } from './day';
 import { DoneLog, type DoneEntry } from './donelog';
 import { bestMatch, splitDone } from './match';
-import { BuiltinProvider, RemindersProvider, ThingsProvider, TodoistProvider, rankTasks, type TodoProvider } from './providers';
+import { BuiltinProvider, RemindersProvider, ThingsProvider, TodoistProvider, rankTasks, type TodoProvider, type TodoSnapshot } from './providers';
 import { SheetProvider, appsScript, canWrite, googleSheetId, sheetMode, type TrackState } from './sheet';
 import { localDate } from './day';
 import { ownTabName, type TemplateRow } from './template';
@@ -39,6 +39,8 @@ export class TodoManager {
     private log: (m: string) => void,
     /** Keeps a copy of a spreadsheet before Lock In first changes it. */
     private backup: (path: string) => void = () => undefined,
+    /** The list changed in the background (a sheet caught up). */
+    private onChange: () => void = () => undefined,
   ) {
     this.builtin = new BuiltinProvider(
       () => store.readJson('todos.json', []),
@@ -210,16 +212,9 @@ export class TodoManager {
       let raw = await p.fetch(Date.now(), force);
       // One list: the first time a sheet is read, your Lock In list joins it (once per sheet).
       if (p instanceof SheetProvider && this.absorbOnce(p)) raw = await p.fetch(Date.now(), true);
-      // Rows you marked "not a task" stay out everywhere.
-      const hidden = new Set(this.settings().todo.hidden ?? []);
-      const keep = (t: Task) => !hidden.has(hideKey(t.title));
-      const snap = hidden.size ? { ...raw, open: raw.open.filter(keep), doneToday: raw.doneToday.filter(keep) } : raw;
-      this.recordDone(snap.open, snap.doneToday);
       this.error = undefined;
       this.lastFetch = Date.now();
-      const events = this.watchdog.onSnapshot(snap, Date.now(), this.settings().todo);
-      this.persist(true);
-      if (events.length) this.onEvents(events);
+      this.apply(raw);
     } catch (e) {
       this.error = (e as Error).message;
       this.lastFetch = Date.now();
@@ -227,6 +222,32 @@ export class TodoManager {
     } finally {
       this.fetching = false;
     }
+  }
+
+  /** A fresh list: Done today, the roast clock and cheers all follow it. */
+  private apply(raw: TodoSnapshot): void {
+    // Rows you marked "not a task" stay out everywhere.
+    const hidden = new Set(this.settings().todo.hidden ?? []);
+    const keep = (t: Task) => !hidden.has(hideKey(t.title));
+    const snap = hidden.size ? { ...raw, open: raw.open.filter(keep), doneToday: raw.doneToday.filter(keep) } : raw;
+    this.recordDone(snap.open, snap.doneToday);
+    const events = this.watchdog.onSnapshot(snap, Date.now(), this.settings().todo);
+    this.persist(true);
+    if (events.length) this.onEvents(events);
+  }
+
+  /**
+   * After you add, tick, undo or remove something. A Google Sheet takes several seconds to write
+   * and read back (adding used to wait for all of it), so the list shows the change straight away
+   * and the sheet catches up in the background.
+   */
+  private async changed(p: TodoProvider): Promise<void> {
+    const snap = p instanceof SheetProvider && p.slow ? p.snapshot(Date.now()) : null;
+    if (!snap) return this.refresh(true);
+    this.apply(snap);
+    void this.refresh(true)
+      .catch(() => undefined)
+      .then(() => this.onChange());
   }
 
   tick(idleSec: number, dtSec: number, allowed: boolean): void {
@@ -242,7 +263,7 @@ export class TodoManager {
     if (!p) return false;
     if (p.canComplete === false) throw new Error('This list is read-only from Lock In. Tick it off in the list itself.');
     const ok = await p.complete(id);
-    if (ok) await this.refresh(true);
+    if (ok) await this.changed(p);
     return ok;
   }
 
@@ -252,7 +273,7 @@ export class TodoManager {
     const p = this.current();
     if (!p?.undo) return false;
     const ok = await p.undo(id);
-    if (ok) await this.refresh(true);
+    if (ok) await this.changed(p);
     return ok;
   }
 
@@ -366,7 +387,7 @@ export class TodoManager {
     const p = this.current();
     if (!p || !title.trim()) return false;
     const ok = await p.add(title);
-    if (ok) await this.refresh(true);
+    if (ok) await this.changed(p);
     return ok;
   }
 
@@ -374,7 +395,8 @@ export class TodoManager {
   async remove(id: string): Promise<void> {
     if (id.startsWith('new:') && this.provider instanceof SheetProvider) await this.provider.remove(id);
     else await this.builtin.remove(id);
-    await this.refresh(true);
+    const p = this.current();
+    if (p) await this.changed(p);
   }
 
   snooze(minutes: number): void {

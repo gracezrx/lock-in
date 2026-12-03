@@ -3146,7 +3146,7 @@ async function boot(): Promise<void> {
         }
       });
     }
-  }, log, backupSheet);
+  }, log, backupSheet, () => pushState());
   todoHistory = new TodoHistory(store.dir);
   macCal = new MacCalendar({ bin: calendarReaderPath, run: SMOKE ? smokeMacCalendar : undefined, log });
   calendar = new CalendarManager({

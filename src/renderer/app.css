@@ -589,6 +589,7 @@ details.link-block[open] > summary { margin-bottom: 6px; }
 .conn { font-size: 13px; color: var(--ink-3); }
 .conn::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--line); vertical-align: 1px; }
 .conn.on::before { background: var(--turf); }
+.crew-quota { display: block; margin: 4px 0 12px; font-size: 13px; }
 .invite { margin-top: 16px; padding: 14px 16px; border-radius: var(--r-md); background: var(--yellow-soft); }
 .invite p { font-size: 14px; color: var(--ink-2); }
 .invite-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }

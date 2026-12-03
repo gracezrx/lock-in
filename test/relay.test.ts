@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { WebSocketServer, type WebSocket } from 'ws';
+import { WebSocket as WsClient, WebSocketServer, type WebSocket } from 'ws';
 import { NtfyRelay, type RelayMessage } from '../src/main/crew/relay';
 import { Crew, type CrewData, type LocalStatus } from '../src/main/crew/crew';
 import { DEFAULT_CREW } from '../src/shared/templates';
@@ -135,4 +135,62 @@ test('two Lock Ins talk through an ntfy server: statuses, a bomb, and catching u
     sam.crew.stop();
     ntfy.server.close();
   }
+});
+
+test('a connection that dies without closing (the Mac slept) is noticed and replaced, and nothing is missed', async () => {
+  const ntfy = await fakeNtfy();
+  // A socket the server stops answering on: no pongs, no keepalives, no messages, never closed.
+  const frozen = new Set<WebSocket>();
+  const relayFor = (onMessage: (m: RelayMessage) => void, frozenFirst: boolean) => {
+    let first = frozenFirst;
+    return new NtfyRelay({
+      server: () => ntfy.url,
+      onMessage,
+      onState: () => undefined,
+      log: () => undefined,
+      silentMs: 400,
+      pingMs: 100,
+      socket: (url) => {
+        const ws = new WsClient(url) as WebSocket;
+        if (first) {
+          first = false;
+          // Swallow everything this socket hears, like a half-open TCP connection.
+          ws.once('open', () => {
+            frozen.add(ws);
+            ws.removeAllListeners('message');
+            ws.removeAllListeners('pong');
+          });
+        }
+        return ws;
+      },
+    });
+  };
+  const got: string[] = [];
+  const relay = relayFor((m) => got.push(m.text), true);
+  try {
+    relay.start('team', 60);
+    await until(() => frozen.size === 1, 4000, 'the first connection');
+    await relay.publish('team', 'bomb for Grace');
+    // The frozen socket never passes it on; the watchdog replaces it and catches up.
+    await until(() => got.includes('bomb for Grace'), 5000, 'the message after reconnecting');
+  } finally {
+    relay.stop();
+    ntfy.server.close();
+  }
+});
+
+test('the relay reads what is left of the day from ntfy', async () => {
+  const relay = new NtfyRelay({
+    server: () => 'https://ntfy.sh',
+    onMessage: () => undefined,
+    onState: () => undefined,
+    log: () => undefined,
+    http: (async (url: string) => {
+      assert.equal(String(url), 'https://ntfy.sh/v1/account');
+      return new Response(JSON.stringify({ role: 'anonymous', limits: { basis: 'ip', messages: 250 }, stats: { messages: 232, messages_remaining: 18, reset_at: 1795924137 } }), { status: 200 });
+    }) as typeof fetch,
+  });
+  assert.deepEqual(await relay.quota(), { limit: 250, remaining: 18, resetAt: 1795924137000 });
+  const none = new NtfyRelay({ server: () => 'https://my.ntfy', onMessage: () => undefined, onState: () => undefined, log: () => undefined, http: (async () => new Response('nope', { status: 404 })) as typeof fetch });
+  assert.equal(await none.quota(), null);
 });
